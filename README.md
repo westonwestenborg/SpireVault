@@ -279,6 +279,13 @@ Spire 2 and answers "what should I play next?" using your own AI key.
 Lives behind the **Beta** tab in both the macOS app and the web
 companion. Off by default, free to never touch.
 
+The macOS app can load a [version-matched game catalog](docs/coach-game-catalog.md)
+for card, upgrade, relic, and event facts. The game data is kept local and is
+not bundled in the DMG. From a local clone, install the matching catalog with
+`python3 scripts/import-coach-catalog.py`. Without one, the coach
+still uses the save and screenshot but cannot verify definitions against
+that game build.
+
 ```mermaid
 flowchart LR
     User["You<br/>asks the coach"]

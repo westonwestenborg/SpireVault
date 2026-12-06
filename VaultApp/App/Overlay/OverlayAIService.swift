@@ -514,8 +514,9 @@ final class OverlayAIService: ObservableObject {
             : appState.config.overlayAIModel
         let runContext = buildRunContext()
         let comment = note.matchComment ?? ""
+        let floorContext = note.floor > 0 ? " on floor \(note.floor)" : ""
         let userQuestion = """
-        The player just \(verbForFollowup(note.kind)) "\(note.label)" on floor \(note.floor). \
+        The player just \(verbForFollowup(note.kind)) "\(note.label)"\(floorContext). \
         That's different from what I recommended last (\(comment)). In ONE short \
         sentence (≤ 22 words), acknowledge the pick and give one concrete pivot \
         — what to look for at the NEXT decision. Lead with "OK" or "Got it". \

@@ -62,6 +62,41 @@ def options(record):
     return " | ".join(dict.fromkeys(result))
 
 
+def monster_facts(record):
+    def stat_range(low, high):
+        if low is None:
+            return str(high) if high is not None else ""
+        return f"{low}–{high}" if high not in (None, low) else str(low)
+
+    facts = []
+    hp = stat_range(record.get("min_hp"), record.get("max_hp"))
+    hard_hp = stat_range(record.get("min_hp_ascension"), record.get("max_hp_ascension"))
+    if hp:
+        facts.append(f"{hp} HP" + (f" ({hard_hp} with Ascension scaling)" if hard_hp else ""))
+    innate = [f"{p['power_id']} {p['amount']}" for p in (record.get("innate_powers") or [])
+              if p.get("power_id") and p.get("amount") is not None]
+    if innate:
+        facts.append("Innate powers: " + ", ".join(innate))
+    for move in record.get("moves") or []:
+        name = plain(move.get("name"))
+        if not name:
+            continue
+        details = [plain(move.get("intent"))]
+        damage = move.get("damage") or {}
+        if damage.get("normal") is not None:
+            hit = f"{damage['normal']} damage"
+            if damage.get("ascension") not in (None, damage["normal"]):
+                hit += f" ({damage['ascension']} with Ascension scaling)"
+            if damage.get("hit_count", 1) != 1:
+                hit += f" × {damage['hit_count']}"
+            details.append(hit)
+        if move.get("block") is not None:
+            details.append(f"{move['block']} Block")
+        listed = ", ".join(filter(None, details))
+        facts.append(f"{name}: {listed}" if listed else name)
+    return " | ".join(facts)
+
+
 def compact(kind, records):
     for item in records:
         entry = {"kind": kind, "id": item["id"], "name": plain(item["name"])}
@@ -106,6 +141,8 @@ def compact(kind, records):
             extra = plain(item.get("extra_card_text"))
             if extra and extra != description:
                 description = f"{description} Card effect: {extra}".strip()
+        elif kind == "monster":
+            description = monster_facts(item)
         elif kind == "mode" and item.get("max_ascension") is not None:
             description = f"{description} Maximum Ascension: {item['max_ascension']}."
         entry["description"] = description

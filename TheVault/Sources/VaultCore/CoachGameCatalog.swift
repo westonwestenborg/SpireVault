@@ -55,9 +55,29 @@ public struct CoachGameCatalog {
     ) -> [(entry: Entry, level: Int)] {
         var matches: [(entry: Entry, level: Int)] = []
         var seen: Set<String> = []
+        let phrase = " " + question.lowercased()
+            .split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "+" })
+            .joined(separator: " ") + " "
         func collect(_ title: String, level: Int) {
-            guard let candidates = names[title] else { return }
+            guard let entriesByTitle = names[title] else { return }
+            let facts = entriesByTitle.filter {
+                !$0.description.isEmpty || $0.upgraded != nil || $0.upgradeChanges != nil || $0.eligibility?.isEmpty == false
+            }
+            let offers = facts.filter { ["card", "relic", "potion", "ancient", "event"].contains($0.kind) }
+            let asksForPower = phrase.contains(" power \(title) ") || phrase.contains(" \(title) power ")
+            let candidates: [Entry]
+            if asksForPower, level == 0, facts.contains(where: { $0.kind == "power" }) {
+                candidates = facts.filter { $0.kind == "power" }
+            } else if offers.isEmpty {
+                // A standalone status or power is still a useful definition.
+                candidates = facts
+            } else {
+                candidates = offers
+            }
             for (kind, entries) in Dictionary(grouping: candidates, by: \.kind).sorted(by: { $0.key < $1.key }) {
+                // Only cards have a + suffix. It also disambiguates a
+                // card from a relic, power, or mechanic with the same title.
+                if level > 0 && kind != "card" { continue }
                 let entry: Entry?
                 if entries.count == 1 {
                     entry = entries.first
@@ -74,13 +94,24 @@ public struct CoachGameCatalog {
             let parsed = Self.splitUpgrade(line)
             collect(Self.title(parsed.name), level: parsed.level)
         }
-        let phrase = " " + Self.title(question) + " "
         if phrase.count > 2 {
-            let writtenTitles = names.keys
-                .filter { $0.count >= 3 && phrase.contains(" \($0) ") }
-                .sorted { $0.count == $1.count ? $0 < $1 : $0.count > $1.count }
-            for title in writtenTitles {
-                collect(title, level: 0)
+            let orderedTitles = names.keys.filter { $0.count >= 3 }.sorted {
+                $0.count == $1.count ? $0 < $1 : $0.count > $1.count
+            }
+            for title in orderedTitles {
+                if phrase.contains(" \(title) ") {
+                    collect(title, level: 0)
+                }
+                let prefix = " \(title)+"
+                var remaining = phrase[...]
+                while let range = remaining.range(of: prefix) {
+                    let suffix = phrase[range.upperBound...]
+                    let digits = suffix.prefix(while: \.isNumber)
+                    if suffix.dropFirst(digits.count).first == " " {
+                        collect(title, level: max(1, Int(digits) ?? 1))
+                    }
+                    remaining = suffix
+                }
             }
         }
         return Array(matches.prefix(14))

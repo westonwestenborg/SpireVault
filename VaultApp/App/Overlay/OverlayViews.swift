@@ -2857,9 +2857,11 @@ struct TrackerChip: View {
                         .truncationMode(.tail)
                     matchBadge
                     Spacer(minLength: 0)
-                    Text("F\(note.floor)")
-                        .font(.system(size: 9, weight: .heavy))
-                        .foregroundStyle(.white.opacity(0.35))
+                    if note.floor > 0 {
+                        Text("F\(note.floor)")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(.white.opacity(0.35))
+                    }
                 }
                 if let comment = note.matchComment, !comment.isEmpty {
                     Text(comment)

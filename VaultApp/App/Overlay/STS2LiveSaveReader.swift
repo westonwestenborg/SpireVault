@@ -44,6 +44,7 @@ final class STS2LiveSaveReader {
         let maxHP: Int?
         let gold: Int?
         let seed: String?
+        let startTime: Int?
         let gameMode: String?
         let modifiers: [String]
         /// Card identifiers, lower-cased, with `+N` upgrade suffix. Counts
@@ -70,6 +71,7 @@ final class STS2LiveSaveReader {
                 && lhs.character == rhs.character
                 && lhs.ascension == rhs.ascension
                 && lhs.floor == rhs.floor
+                && lhs.startTime == rhs.startTime
                 && lhs.currentHP == rhs.currentHP
                 && lhs.maxHP == rhs.maxHP
                 && lhs.gold == rhs.gold
@@ -289,7 +291,8 @@ final class STS2LiveSaveReader {
             currentHP: currentHP,
             maxHP: maxHP,
             gold: gold,
-            seed: obj["seed"] as? String,
+            seed: shape.seed,
+            startTime: shape.startTime,
             gameMode: mode,
             modifiers: modifiers,
             deck: deck,
@@ -703,9 +706,12 @@ struct SnapshotDelta: Equatable {
     static func diff(previous: STS2LiveSaveReader.LiveRunSnapshot?,
                      current: STS2LiveSaveReader.LiveRunSnapshot) -> [SnapshotDelta] {
         guard let previous else { return [] }
-        // Only diff within the same run. If the character changed or the
-        // floor reset, a new run started — treat as no-op so we don't
-        // post "lost 4 relics" the moment a new run begins.
+        // Modern saves may omit the floor. A new start time still tells
+        // us to avoid posting old-run card and relic losses as new changes.
+        if let previousStart = previous.startTime, let currentStart = current.startTime,
+           previousStart != currentStart { return [] }
+        if let previousSeed = previous.seed, let currentSeed = current.seed,
+           previousSeed != currentSeed { return [] }
         if previous.character != current.character { return [] }
         if current.floor < previous.floor { return [] }
 

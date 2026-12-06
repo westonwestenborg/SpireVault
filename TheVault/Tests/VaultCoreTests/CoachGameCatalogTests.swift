@@ -35,6 +35,25 @@ final class CoachGameCatalogTests: XCTestCase {
         XCTAssertEqual(matches.map(\.level), [1])
     }
 
+    func testUpgradedTitleMatchesOnlyTheCardInTypedQuestionsAndOCR() throws {
+        let catalog = try XCTUnwrap(CoachGameCatalog(data: fixture, release: try release()))
+        let typed = catalog.visibleReferences(titles: [], question: "What changed on Haze+?", character: "silent")
+        XCTAssertEqual(typed.map { $0.entry.kind }, ["card"])
+        XCTAssertEqual(typed.map(\.level), [1])
+
+        let opt = catalog.visibleReferences(titles: ["Haze +"], question: "", character: "silent")
+        XCTAssertEqual(opt.map { $0.entry.kind }, ["card"])
+        XCTAssertEqual(opt.map(\.level), [1])
+
+        let levels = catalog.visibleReferences(titles: [], question: "Compare Haze+2 with Haze+", character: "silent")
+        XCTAssertEqual(levels.map(\.level), [2, 1])
+        let combination = catalog.visibleReferences(titles: [], question: "Haze + Body Slam", character: "silent")
+        XCTAssertEqual(Set(combination.map { $0.entry.id }), ["HAZE", "BODY_SLAM"])
+        XCTAssertTrue(combination.allSatisfy { $0.level == 0 })
+        XCTAssertTrue(catalog.visibleReferences(titles: [], question: "Does hazel work?", character: "silent").isEmpty)
+        XCTAssertTrue(catalog.visibleReferences(titles: ["An empty placeholder"], question: "", character: nil).isEmpty)
+    }
+
     func testPinnedArchiveFactsWhenCatalogIsAvailable() throws {
         guard let path = ProcessInfo.processInfo.environment["SPIREVAULT_TEST_CATALOG"] else {
             throw XCTSkip("Set SPIREVAULT_TEST_CATALOG to the local generated catalog to check the full archived reference.")
@@ -68,6 +87,15 @@ final class CoachGameCatalogTests: XCTestCase {
         XCTAssertTrue(catalog.definition(kind: "event", id: "abyssal_baths")?.description.contains("Immerse") == true)
         XCTAssertNotNil(catalog.definition(kind: "potion", id: "ambergris"))
         XCTAssertNotNil(catalog.definition(kind: "enchantment", id: "adroit"))
+        for duplicate in ["Inferno", "Reaper Form", "Well-Laid Plans"] {
+            let visible = catalog.visibleReferences(titles: [duplicate], question: "", character: nil)
+            XCTAssertEqual(visible.map { $0.entry.kind }, ["card"])
+            let power = catalog.visibleReferences(titles: [], question: "How does the \(duplicate) power work?", character: nil)
+            XCTAssertEqual(power.filter { $0.entry.name == duplicate }.map { $0.entry.kind }, ["power"])
+        }
+        let aeonglass = catalog.definition(kind: "monster", id: "aeonglass")
+        XCTAssertTrue(aeonglass?.description.contains("512 HP") == true)
+        XCTAssertTrue(aeonglass?.description.contains("Eye Lasers") == true)
     }
 
     private func release(version: String = "v0.114.0", commit: String = "a7b9a9c0") throws -> CoachGameCatalog.GameRelease {
@@ -82,6 +110,9 @@ final class CoachGameCatalogTests: XCTestCase {
           "sourceCommit": "test",
           "entries": [
             {"kind":"card","id":"HAZE","name":"Haze","character":"silent","description":"2 energy; Poison, Weak","upgraded":"6 Poison, 2 Weak"},
+            {"kind":"card","id":"BODY_SLAM","name":"Body Slam","description":"sample card"},
+            {"kind":"power","id":"HAZE","name":"Haze","description":"sample power with the same title"},
+            {"kind":"event","id":"PLACEHOLDER","name":"An empty placeholder","description":""},
             {"kind":"card","id":"OPTIMISM","name":"Optimism","character":"fool","description":"Fool skill","upgradeChanges":"remove exhaust"},
             {"kind":"card","id":"OUTBREAK","name":"Outbreak","character":"silent","description":"3 energy; triggers Poison"},
             {"kind":"card","id":"STRIKE_FOOL","name":"Strike","character":"fool","description":"fool starter"},
