@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Vision
 import struct VaultCore.CoachGameCatalog
+import enum VaultCore.CoachTextRecognitionDeadline
 
 @MainActor
 final class STS2CoachReference {
@@ -40,18 +41,12 @@ final class STS2CoachReference {
     /// The returned lines are used only for catalog matching, never sent as raw OCR.
     nonisolated static func visibleTitles(in screenshot: Data?) async -> [String] {
         guard let screenshot else { return [] }
-        return await Task.detached(priority: .userInitiated) {
-            let request = VNRecognizeTextRequest()
-            request.recognitionLevel = .accurate
-            request.usesLanguageCorrection = false
-            request.minimumTextHeight = 0.012
-            do {
-                try VNImageRequestHandler(data: screenshot).perform([request])
-                return request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
-            } catch {
-                return []
-            }
-        }.value
+        let recognition = VisionTitleRecognition()
+        return await CoachTextRecognitionDeadline.recognize(timeout: 2) {
+            recognition.titles(in: screenshot)
+        } cancel: {
+            recognition.cancel()
+        }
     }
 
     private func installedRelease() -> CoachGameCatalog.GameRelease? {
@@ -82,5 +77,45 @@ final class STS2CoachReference {
         let catalog = (try? Data(contentsOf: url)).flatMap { CoachGameCatalog(data: $0, release: release) }
         cache = CachedCatalog(release: release, modifiedAt: modifiedAt, catalog: catalog)
         return catalog
+    }
+}
+
+/// A timed-out Vision worker may continue if the framework does not cooperate.
+/// Keep at most one hardware request in flight. Later calls still use screenshots.
+private final class VisionTitleRecognition: @unchecked Sendable {
+    private static let slot = DispatchSemaphore(value: 1)
+    private let lock = NSLock()
+    private var request: VNRecognizeTextRequest?
+    private var cancelled = false
+
+    func titles(in screenshot: Data) -> [String] {
+        guard Self.slot.wait(timeout: .now()) == .success else { return [] }
+        defer { Self.slot.signal() }
+        guard lock.withLock({ !cancelled }) else { return [] }
+        let request = VNRecognizeTextRequest()
+        request.recognitionLevel = .accurate
+        request.usesLanguageCorrection = false
+        request.minimumTextHeight = 0.012
+        let shouldPerform = lock.withLock {
+            guard !cancelled else { return false }
+            self.request = request
+            return true
+        }
+        guard shouldPerform else { return [] }
+        defer { lock.withLock { self.request = nil } }
+        do {
+            try VNImageRequestHandler(data: screenshot).perform([request])
+            return request.results?.compactMap { $0.topCandidates(1).first?.string } ?? []
+        } catch {
+            return []
+        }
+    }
+
+    func cancel() {
+        let request = lock.withLock {
+            cancelled = true
+            return self.request
+        }
+        request?.cancel()
     }
 }
