@@ -160,14 +160,11 @@ final class STS2LiveSaveReader {
     // MARK: - Parse
 
     private func parse(obj: [String: Any], sourceURL: URL, modifiedAt: Date?) -> LiveRunSnapshot? {
-        // Fingerprint identical to the JS / Swift parsers: must have a
-        // `players[0]` and a `map_point_history` array. Otherwise this is
-        // a profile / settings save and we should give up cleanly.
-        guard let players = obj["players"] as? [[String: Any]],
-              let player = players.first,
-              let mapHistory = obj["map_point_history"] as? [[Any]] else {
+        let isCurrentRunFile = sourceURL.lastPathComponent.lowercased() == "current_run.save"
+        guard let shape = STS2LiveSaveShape(object: obj, isCurrentRunFile: isCurrentRunFile) else {
             return nil
         }
+        let player = shape.player
 
         let inProgress: Bool = {
             // Rule 1: filename says current_run.save → live, full stop.
@@ -187,9 +184,7 @@ final class STS2LiveSaveReader {
         var pathTail: [(Int, String)] = []
         var lastRoomType: String?
         var lastStats: [String: Any]?
-        var actCount = 0
-        for act in mapHistory {
-            actCount += 1
+        for act in shape.mapHistory {
             for case let point as [String: Any] in act {
                 floor += 1
                 let roomType = (point["rooms"] as? [[String: Any]])?.first?["room_type"] as? String
@@ -290,7 +285,7 @@ final class STS2LiveSaveReader {
             character: character,
             ascension: obj["ascension"] as? Int,
             floor: floor,
-            act: actCount > 0 ? actCount : nil,
+            act: shape.act,
             currentHP: currentHP,
             maxHP: maxHP,
             gold: gold,
@@ -560,7 +555,7 @@ extension STS2LiveSaveReader.LiveRunSnapshot {
         var bits: [String] = []
         if let c = character?.capitalized { bits.append(c) }
         if let a = ascension { bits.append("A\(a)") }
-        bits.append("F\(floor)")
+        if floor > 0 { bits.append("F\(floor)") }
         if let hp = currentHP, let max = maxHP {
             bits.append("\(hp)/\(max) HP")
         }
@@ -573,7 +568,8 @@ extension STS2LiveSaveReader.LiveRunSnapshot {
     ///   "Floor 12 · 57/75 HP · 145g · last room: shop"
     var subtitleLine: String {
         var bits: [String] = []
-        bits.append("Floor \(floor)")
+        if floor > 0 { bits.append("Floor \(floor)") }
+        else if let act { bits.append("Act \(act)") }
         if let hp = currentHP, let max = maxHP { bits.append("\(hp)/\(max) HP") }
         if let g = gold { bits.append("\(g)g") }
         if let room = lastRoomType, room != "unknown" { bits.append("last room: \(room)") }
@@ -596,11 +592,12 @@ extension STS2LiveSaveReader.LiveRunSnapshot {
         }
         if let c = character { lines.append("character: \(c)") }
         if let a = ascension { lines.append("ascension: A\(a)") }
-        lines.append("floor: \(floor)")
+        lines.append(floor > 0 ? "floor: \(floor)" : "floor: unknown (live save lacks route history)")
         if let act { lines.append("act: \(act)") }
         if let hp = currentHP, let max = maxHP { lines.append("hp: \(hp)/\(max)") }
         if let g = gold { lines.append("gold: \(g)") }
         if let m = gameMode { lines.append("game_mode: \(m)") }
+        if let buildID { lines.append("save_build: \(buildID)") }
         if !modifiers.isEmpty { lines.append("modifiers: " + modifiers.joined(separator: ", ")) }
         if let room = lastRoomType, room != "unknown" {
             lines.append("last_visited_room: \(room)")
