@@ -16,6 +16,12 @@ struct CoachUsageView: View {
                 Text("Local estimates in USD before credits and tax. Tracks OpenAI requests from this Mac since \(ledger.trackingStartedAt.formatted(date: .abbreviated, time: .omitted)).")
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if let retained = ledger.quarantinedUsageFile {
+                    Text("Usage tracking restarted after the previous ledger could not be read. The original file was kept on this Mac.")
+                        .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .help(retained)
+                }
                 if let issue = service.usageStorageError {
                     Text(issue).foregroundStyle(.orange)
                 }
@@ -72,7 +78,7 @@ struct CoachUsageView: View {
             Divider()
             Text("Latest tracked request").fontWeight(.semibold)
             Text("\(kind) · \(entry.date.formatted(date: .abbreviated, time: .shortened)) · \(model) · \(tier)")
-            Text("\(Self.tokens(reported?.input)) input · \(Self.tokens(reported?.output)) output · \(Self.tokens(reported?.cachedInput)) cached · \(Self.tokens(reported?.cacheWrite)) writes · \(Self.tokens(reported?.reasoning)) reasoning")
+            Text("\(Self.tokens(reported?.total)) total tokens · \(Self.tokens(reported?.input)) input · \(Self.tokens(reported?.output)) output · \(Self.tokens(reported?.cachedInput)) cached · \(Self.tokens(reported?.cacheWrite)) writes · \(Self.tokens(reported?.reasoning)) reasoning")
             if entry.kind == .research {
                 Text("Search fees: \(Self.dollars(entry.report.knownSearches > 0 || entry.report.searchFeesReported ? entry.searchCostUSD : nil)) · \(entry.report.knownSearches.formatted()) reported billable searches")
             }

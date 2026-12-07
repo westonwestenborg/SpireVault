@@ -181,6 +181,7 @@ public struct OpenAIUsageLedger: Codable, Equatable {
     }
 
     public let trackingStartedAt: Date
+    public private(set) var quarantinedUsageFile: String?
     public private(set) var allTime = Period()
     public private(set) var latest: Entry?
     private var months: [String: Period] = [:]
@@ -223,6 +224,20 @@ public struct OpenAIUsageLedger: Codable, Equatable {
             return try JSONDecoder().decode(Self.self, from: Data(contentsOf: file))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return Self()
+        } catch is DecodingError {
+            let retained = file.appendingPathExtension("corrupt-\(UUID().uuidString)")
+            let manager = FileManager.default
+            try manager.moveItem(at: file, to: retained)
+            var replacement = Self()
+            replacement.quarantinedUsageFile = retained.lastPathComponent
+            do {
+                try replacement.save(to: file)
+                return replacement
+            } catch {
+                // Restore the original name when possible. moveItem cannot overwrite an existing file.
+                try? manager.moveItem(at: retained, to: file)
+                throw error
+            }
         }
     }
 

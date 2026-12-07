@@ -115,6 +115,43 @@ final class OpenAIUsageLedgerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(restored.allTime.knownCostUSD), 0.0176, accuracy: 0.0000001)
     }
 
+    func testMalformedLedgerIsRetainedAndTrackingRestartsPersistently() throws {
+        let directory = try usageDirectory()
+        let file = directory.appendingPathComponent("usage.json")
+        let corrupt = Data("{bad ledger".utf8)
+        try corrupt.write(to: file)
+
+        var recovered = try OpenAIUsageLedger.load(from: file)
+        let backup = directory.appendingPathComponent(try XCTUnwrap(recovered.quarantinedUsageFile))
+        XCTAssertEqual(try Data(contentsOf: backup), corrupt)
+        XCTAssertEqual(try OpenAIUsageLedger.load(from: file), recovered)
+
+        let id = recovered.begin(.chat)
+        recovered.finish(id, with: OpenAIUsageReport(model: "gpt-6.2-sol", serviceTier: "default",
+                                                      tokens: OpenAIUsageTokens(input: 500, output: 20), isPartial: false))
+        try recovered.save(to: file)
+        let restored = try OpenAIUsageLedger.load(from: file)
+        XCTAssertEqual(restored, recovered)
+        XCTAssertEqual(restored.allTime.requests, 1)
+        XCTAssertEqual(try Data(contentsOf: backup), corrupt)
+    }
+
+    func testLedgerReadFailureDoesNotMoveOrReplaceThePath() throws {
+        let directory = try usageDirectory()
+        let inaccessible = directory.appendingPathComponent("usage.json", isDirectory: true)
+        try FileManager.default.createDirectory(at: inaccessible, withIntermediateDirectories: false)
+
+        XCTAssertThrowsError(try OpenAIUsageLedger.load(from: inaccessible))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path), ["usage.json"])
+    }
+
+    private func usageDirectory() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        addTeardownBlock { try FileManager.default.removeItem(at: folder) }
+        return folder
+    }
+
     func testUnknownModelOrTierLeavesUsageUnpriced() {
         let tokens = OpenAIUsageTokens(input: 1_000, output: 100)
         XCTAssertNil(tokens.estimatedStandardCost(model: "gpt-6.2-astra", serviceTier: nil))
