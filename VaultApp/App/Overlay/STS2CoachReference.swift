@@ -49,7 +49,7 @@ final class STS2CoachReference {
         }
     }
 
-    private func installedRelease() -> CoachGameCatalog.GameRelease? {
+    func installedRelease() -> CoachGameCatalog.GameRelease? {
         let running = NSWorkspace.shared.runningApplications.first {
             let name = ($0.localizedName ?? "").lowercased()
             let id = ($0.bundleIdentifier ?? "").lowercased()

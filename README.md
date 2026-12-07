@@ -286,6 +286,18 @@ not bundled in the DMG. From a local clone, install the matching catalog with
 still uses the save and screenshot but cannot verify definitions against
 that game build.
 
+In this personal macOS build, choose **Research** in the overlay or Beta tab
+to ask a public strategy question. OpenAI uses Astra with web search and returns
+clickable sources. The research request includes the question and installed game
+build. The text box has no live run context, so name the character or mechanic
+you're asking about. Research has its own usage display.
+
+Use **Saved lessons** to write, inspect, edit, or delete a local note. You can
+also draft a lesson from a research answer, edit its text and sources, and
+choose when to save it. The coach can use a few relevant saved notes on the exact
+game build they were saved for. It sends selected notes and their source fields
+to your chosen coach provider along with the normal question.
+
 ```mermaid
 flowchart LR
     User["You<br/>asks the coach"]

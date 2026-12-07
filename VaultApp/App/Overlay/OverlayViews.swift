@@ -387,6 +387,8 @@ struct OverlayExpandedView: View {
     @ObservedObject var controller: OverlayController
     @EnvironmentObject var state: AppState
     @FocusState private var inputFocused: Bool
+    @State private var toolsPanel: ToolsPanel?
+    private enum ToolsPanel { case research, lessons }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -395,25 +397,43 @@ struct OverlayExpandedView: View {
                 .padding(.top, 12)
                 .padding(.bottom, 10)
             divider
-            if let snap = state.aiService.liveSnapshot, snap.inProgress {
-                LiveRunStrip(snap: snap, controller: controller)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
+            if let toolsPanel {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        Text(toolsPanel == .research ? "Research" : "Saved lessons")
+                            .font(.headline)
+                        Spacer()
+                        Button("Back to chat") { self.toolsPanel = nil }
+                    }
+                    ScrollView {
+                        switch toolsPanel {
+                        case .research: CoachResearchPanel()
+                        case .lessons: CoachLessonsPanel()
+                        }
+                    }
+                }
+                .padding(14)
+            } else {
+                if let snap = state.aiService.liveSnapshot, snap.inProgress {
+                    LiveRunStrip(snap: snap, controller: controller)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                    divider
+                }
+                chatScroll
+                    .frame(maxHeight: .infinity)
                 divider
+                commandPalette
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, 6)
+                inputRow
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                footer
+                    .padding(.horizontal, 14)
+                    .padding(.bottom, 9)
             }
-            chatScroll
-                .frame(maxHeight: .infinity)
-            divider
-            commandPalette
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 6)
-            inputRow
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            footer
-                .padding(.horizontal, 14)
-                .padding(.bottom, 9)
         }
         .onAppear { inputFocused = true }
     }
@@ -442,8 +462,8 @@ struct OverlayExpandedView: View {
                     .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
             }
-            keyHint("BETA")
-                .padding(.leading, 2)
+            Button("Saved lessons") { toolsPanel = .lessons }
+                .controlSize(.small)
             Spacer()
             iconButton("gearshape.fill", help: "Coach settings") {
                 controller.showSettings()
@@ -464,32 +484,6 @@ struct OverlayExpandedView: View {
     private var modelLabel: String {
         let m = state.config.overlayAIModel
         return m.isEmpty ? state.aiService.currentProvider().defaultModel : m
-    }
-
-    private func keyHint(_ s: String) -> some View {
-        // Brand-accented pill with a real fill gradient + warm glow.
-        // The earlier flat tint version read as muddy on top of the
-        // darker glass background. This gives BETA the same energy
-        // as the orange Assist chip in the command palette so the
-        // viewer's eye recognizes them as the same brand vocabulary.
-        Text(s)
-            .font(.system(size: 9, weight: .heavy))
-            .tracking(1.4)
-            .foregroundStyle(.white)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 2.5)
-            .background(
-                Capsule(style: .continuous)
-                    .fill(LinearGradient(colors: [
-                        Color(red: 1.00, green: 0.55, blue: 0.10),
-                        Color(red: 1.00, green: 0.32, blue: 0.06),
-                    ], startPoint: .topLeading, endPoint: .bottomTrailing))
-            )
-            .overlay(
-                Capsule(style: .continuous)
-                    .stroke(Color.white.opacity(0.22), lineWidth: 0.8)
-            )
-            .shadow(color: Color(red: 1, green: 0.4, blue: 0.1).opacity(0.40), radius: 5, y: 1)
     }
 
     private func iconButton(_ name: String, help: String, danger: Bool = false, action: @escaping () -> Void) -> some View {
@@ -619,6 +613,8 @@ struct OverlayExpandedView: View {
                 AssistButton(isThinking: state.aiService.isThinking) {
                     Task { await state.aiService.whatShouldIDo() }
                 }
+                Button("Research") { toolsPanel = .research }
+                    .controlSize(.small)
                 Spacer(minLength: 0)
                 Button {
                     state.aiService.clearConversation()
@@ -827,7 +823,7 @@ struct OverlayExpandedView: View {
                     .foregroundStyle(.white.opacity(0.35))
             }
             .foregroundStyle(.white.opacity(0.5))
-            .help("Completed OpenAI requests reported \(tokens) tokens (\(reasoning) reasoning). Cost is a standard-rate estimate. Interrupted calls may incur unreported charges.")
+            .help("OpenAI chat reported \(tokens) tokens (\(reasoning) reasoning). This standard-rate estimate excludes research. Interrupted calls may incur unreported charges.")
         }
     }
 

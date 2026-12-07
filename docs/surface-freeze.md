@@ -47,6 +47,13 @@ No new features, no expansions, and no UI-prominence increases for:
 **Explicitly not allowed:** new endpoints, new UI, new configuration, "while
 I'm in here" improvements, and performance work on surfaces nobody is using.
 
+### Personal macOS fork exception
+
+Weston approved on-demand web research and player-managed local lessons for his
+personal macOS build on 2026-12-06. This exception covers the native overlay
+and its Beta settings. The web coach, server, and upstream release remain
+under the freeze.
+
 ### A note on the Discord entries
 
 These are frozen for a different reason than the rest. The product decision is

@@ -37,6 +37,7 @@ struct BetaView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     heroBlock
+                    coachToolsBlock
                     enableBlock
                     hotkeyBlock
                     aiProviderBlock
@@ -53,6 +54,23 @@ struct BetaView: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private var coachToolsBlock: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            DisclosureGroup {
+                CoachResearchPanel().padding(.top, 8)
+            } label: {
+                Label("Research", systemImage: "magnifyingglass").font(.headline)
+            }
+            Divider()
+            DisclosureGroup {
+                CoachLessonsPanel().padding(.top, 8)
+            } label: {
+                Label("Saved lessons", systemImage: "bookmark").font(.headline)
+            }
+        }
+        .premiumPanel(padding: 14, cornerRadius: 10)
     }
 
     // MARK: - Hero
