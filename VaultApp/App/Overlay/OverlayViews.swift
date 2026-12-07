@@ -770,6 +770,7 @@ struct OverlayExpandedView: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
+                    .help(s)
             } else if let err = state.aiService.lastError {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 10))
@@ -1381,6 +1382,7 @@ struct OverlaySettingsView: View {
     // MARK: - Monitor picker
 
     private var monitorBlock: some View {
+        if #available(macOS 14.0, *) { return AnyView(EmptyView()) }
         let screens = NSScreen.screens
         // Only show the picker when more than one display is connected.
         // Single-display users have no choice to make.
@@ -1393,7 +1395,7 @@ struct OverlaySettingsView: View {
             VStack(alignment: .leading, spacing: 6) {
                 sectionLabel("Game monitor")
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Which display is STS2 running on? Screenshots always capture this screen.")
+                    Text("On macOS 13, the Coach captures the selected display.")
                         .font(.system(size: 10))
                         .foregroundStyle(.white.opacity(0.5))
                         .fixedSize(horizontal: false, vertical: true)
@@ -1488,7 +1490,7 @@ struct OverlaySettingsView: View {
             VStack(spacing: 10) {
                 rowToggle(
                     title: "Attach screenshot",
-                    sub: "Send the active display (~1280px) with each Coach question.",
+                    sub: "Send the Slay the Spire 2 window on macOS 14 or later and the selected display on macOS 13.",
                     isOn: Binding(
                         get: { state.config.overlayAttachScreenshot },
                         set: { state.config.overlayAttachScreenshot = $0; state.config.save() }

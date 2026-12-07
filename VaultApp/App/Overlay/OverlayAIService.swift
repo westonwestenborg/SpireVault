@@ -374,10 +374,7 @@ final class OverlayAIService: ObservableObject {
     /// controller owns AppState, which owns this service).
     weak var observerDelegate: OverlayObserverDelegate?
 
-    /// Display to capture for screenshot context. Updated by
-    /// `OverlayController` to match whichever monitor the overlay
-    /// panel is currently sitting on, so the capture always grabs
-    /// the game screen rather than the main display.
+    /// Display selected by `OverlayController` for macOS 13 screenshot capture.
     var gameDisplayID: CGDirectDisplayID = CGMainDisplayID()
 
     init(appState: AppState) {
@@ -829,13 +826,7 @@ final class OverlayAIService: ObservableObject {
         let attach = includeScreenshot ?? appState.config.overlayAttachScreenshot
         var screenshotPNG: Data?
         if attach {
-            statusLine = "Capturing screen…"
-            screenshotPNG = await captureGameScreenPNG()
-            if screenshotPNG != nil {
-                statusLine = "Sending to \(provider.displayName)…"
-            } else {
-                statusLine = "Couldn't capture the screen — sending question only."
-            }
+            screenshotPNG = await captureGameScreenPNG(sendingStatus: "Sending to \(provider.displayName)…")
         } else {
             statusLine = "Sending to \(provider.displayName)…"
         }
@@ -970,11 +961,13 @@ final class OverlayAIService: ObservableObject {
 
         liveSnapshot = liveReader.snapshot(saveFolder: appState.saveFolder)
 
-        statusLine = "Capturing screen…"
-        let png = await captureGameScreenPNG()
-        statusLine = png == nil
-            ? "Couldn't capture screen — using deck context only."
-            : "\(statusVerb) with \(provider.displayName)…"
+        let png: Data?
+        if appState.config.overlayAttachScreenshot {
+            png = await captureGameScreenPNG(sendingStatus: "\(statusVerb) with \(provider.displayName)…")
+        } else {
+            png = nil
+            statusLine = "Sending run context to \(provider.displayName)…"
+        }
 
         messages.append(.init(role: .user,
                               text: userQuestion,
@@ -1281,13 +1274,17 @@ final class OverlayAIService: ObservableObject {
             return
         }
         liveSnapshot = liveReader.snapshot(saveFolder: appState.saveFolder)
-        statusLine = "Capturing screen…"
-        let png = await captureGameScreenPNG()
-        statusLine = png == nil
-            ? "Couldn't capture screen — using deck context only."
-            : "Reading the screen with \(provider.displayName)…"
+        let png: Data?
+        if appState.config.overlayAttachScreenshot {
+            png = await captureGameScreenPNG(sendingStatus: "Reading the screenshot with \(provider.displayName)…")
+        } else {
+            png = nil
+            statusLine = "Sending run context to \(provider.displayName)…"
+        }
 
-        let userQuestion = """
+        let userQuestion = png == nil ? """
+        Use the live run context for one next step and return phase "other". Ask what options are shown if the save lacks what you need to recommend a decision.
+        """ : """
         Look at the screen and tell me what to do RIGHT NOW. First \
         identify the phase (card_reward / boss_relic / shop / event / \
         map / combat / rest / other), then give me a structured \
@@ -1372,8 +1369,9 @@ final class OverlayAIService: ObservableObject {
     OUTPUT ONLY A SINGLE JSON OBJECT. No markdown, no code fences, no \
     prose before or after. Your response must start with { and end with }.
 
-    Detect the current game phase from the screenshot, then fill in the \
-    matching payload field:
+    If a screenshot is attached, detect the current game phase from it. \
+    Without a screenshot, use phase "other" and ask for the visible choices \
+    when run context is insufficient. Fill in the matching payload field:
 
     {
       "phase": "card_reward" | "boss_relic" | "shop" | "event" | "map" | "combat" | "rest" | "other",
@@ -2147,19 +2145,9 @@ final class OverlayAIService: ObservableObject {
 
     // MARK: - Screenshot capture
 
-    /// Primary capture path: ScreenCaptureKit (macOS 14+).
-    ///
-    /// Strategy, in order of preference:
-    ///   1. Find STS2 by PID (NSWorkspace lookup). If found, capture the
-    ///      display it lives on — this works regardless of which monitor the
-    ///      game is on and eliminates all display-ID guessing.
-    ///   2. If STS2 isn't running (lobby / spectating / alt-tabbed), fall
-    ///      back to the user-pinned or leftmost display from `gameDisplayID`.
-    ///
-    /// Either way, The Vault's own windows are excluded from the frame so
-    /// the AI only sees the game (not the overlay panel or the main app).
+    /// macOS 14 and later capture only the game's window, even if it is covered.
     @available(macOS 14.0, *)
-    private func captureWithSCKit() async -> Data? {
+    private func captureGameWindowPNG() async -> Data? {
         guard CGPreflightScreenCaptureAccess() else {
             screenCaptureGranted = false
             return nil
@@ -2167,59 +2155,26 @@ final class OverlayAIService: ObservableObject {
         screenCaptureGranted = true
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(
-                false, onScreenWindowsOnly: true)
-
-            let excluded = content.applications.filter {
-                $0.bundleIdentifier == "com.coreycrooks.thevault.app"
+                true, onScreenWindowsOnly: true)
+            let gameWindow = content.windows.filter {
+                $0.owningApplication?.bundleIdentifier.caseInsensitiveCompare("com.megacrit.SlayTheSpire2") == .orderedSame
+                    && $0.frame.width > 0 && $0.frame.height > 0
+            }.max {
+                $0.frame.width * $0.frame.height < $1.frame.width * $1.frame.height
             }
+            guard let gameWindow else { return nil }
 
-            // --- STS2 process detection ---
-            // Find STS2 in the running app list (no extra permissions needed).
-            let stsPID = NSWorkspace.shared.runningApplications.first(where: { app in
-                let name   = (app.localizedName      ?? "").lowercased()
-                let bundle = (app.bundleIdentifier   ?? "").lowercased()
-                return name.contains("slay the spire")
-                    || bundle.contains("megacrit")
-                    || bundle.contains("slayspire")
-                    || bundle.contains("slay_the_spire")
-            })?.processIdentifier
-
-            // If we found STS2, pick the display it's actually on by looking
-            // at the center of its largest window. This beats the stored
-            // gameDisplayID because it self-corrects if the user moved the
-            // game to a different monitor since last launch.
-            var targetDisplayID = gameDisplayID
-            if let pid = stsPID {
-                let stsWin = content.windows
-                    .filter { $0.owningApplication?.processID == pid }
-                    .max(by: { $0.frame.width * $0.frame.height
-                              < $1.frame.width * $1.frame.height })
-                if let win = stsWin {
-                    let cx = win.frame.midX
-                    let cy = win.frame.midY
-                    if let hit = content.displays.first(where: {
-                        CGRect(origin: CGPoint(x: $0.frame.minX, y: $0.frame.minY),
-                               size: CGSize(width: $0.frame.width, height: $0.frame.height))
-                        .contains(CGPoint(x: cx, y: cy))
-                    }) {
-                        targetDisplayID = hit.displayID
-                        // Keep gameDisplayID in sync so the picker reflects reality.
-                        gameDisplayID = targetDisplayID
-                    }
-                }
-            }
-
-            guard let display = content.displays.first(where: { $0.displayID == targetDisplayID })
-                               ?? content.displays.first else { return nil }
-
-            let filter = SCContentFilter(
-                display: display,
-                excludingApplications: excluded,
-                exceptingWindows: []
-            )
+            let filter = SCContentFilter(desktopIndependentWindow: gameWindow)
+            let pixelScale = CGFloat(filter.pointPixelScale)
+            let width = filter.contentRect.width * pixelScale
+            let height = filter.contentRect.height * pixelScale
+            guard width.isFinite, height.isFinite, width > 0, height > 0 else { return nil }
+            let scale = min(1, 1280 / max(width, height))
             let cfg = SCStreamConfiguration()
-            cfg.width  = display.width
-            cfg.height = display.height
+            cfg.width = max(1, Int((width * scale).rounded()))
+            cfg.height = max(1, Int((height * scale).rounded()))
+            cfg.showsCursor = false
+            cfg.ignoreShadowsSingleWindow = true
 
             let cgImage = try await SCScreenshotManager.captureImage(
                 contentFilter: filter,
@@ -2227,29 +2182,31 @@ final class OverlayAIService: ObservableObject {
             )
             return scaledPNG(from: cgImage, maxDimension: 1280)
         } catch {
-            // SCKit throws when permission was revoked externally (e.g. the
-            // user went to System Settings and toggled it off while the app
-            // was running). Re-check so the UI can show the banner.
             screenCaptureGranted = CGPreflightScreenCaptureAccess()
             return nil
         }
     }
 
-    /// Async wrapper: tries ScreenCaptureKit first, falls back to the
-    /// legacy CGDisplayCreateImage path for macOS 13.
-    func captureGameScreenPNG() async -> Data? {
+    private func captureGameScreenPNG(sendingStatus: String) async -> Data? {
+        let png: Data?
         if #available(macOS 14.0, *) {
-            if let png = await captureWithSCKit() { return png }
-            // SCKit failed. If it was a permission issue, the status
-            // is already updated; surface a useful error via statusLine.
-            if !screenCaptureGranted {
-                statusLine = "⚠︎ Screen Recording permission needed — grant it in System Settings → Privacy → Screen Recording, then re-enable the overlay."
-                return nil
-            }
+            statusLine = "Capturing the game window…"
+            png = await captureGameWindowPNG()
+        } else {
+            statusLine = "Capturing the selected display…"
+            refreshScreenCaptureStatus()
+            png = screenCaptureGranted ? captureActiveDisplayPNG(maxDimension: 1280, displayID: gameDisplayID) : nil
         }
-        // macOS 13 fallback — doesn't capture Metal windows but is better
-        // than nothing and works for non-Metal overlay content.
-        return captureActiveDisplayPNG(maxDimension: 1280, displayID: gameDisplayID)
+        if png != nil {
+            statusLine = sendingStatus
+        } else if !screenCaptureGranted {
+            statusLine = "Allow Screen Recording in System Settings. Continuing without a screenshot."
+        } else if #available(macOS 14.0, *) {
+            statusLine = "Couldn’t capture Slay the Spire 2. Keep its window open. Continuing without a screenshot."
+        } else {
+            statusLine = "Couldn’t capture the selected display. Continuing without a screenshot."
+        }
+        return png
     }
 
     /// Shared PNG encoder: downscales a CGImage to fit within `maxDimension`
@@ -2281,10 +2238,9 @@ final class OverlayAIService: ObservableObject {
         return rep.representation(using: .png, properties: [:])
     }
 
-    /// Legacy synchronous capture via CoreGraphics. Kept for macOS 13
-    /// fallback; does NOT capture Metal-rendered game windows on macOS 14+.
-    nonisolated func captureActiveDisplayPNG(maxDimension: CGFloat = 1280,
-                                              displayID: CGDirectDisplayID = CGMainDisplayID()) -> Data? {
+    /// Display capture for macOS 13, before ScreenCaptureKit supported single screenshots.
+    private nonisolated func captureActiveDisplayPNG(maxDimension: CGFloat,
+                                                    displayID: CGDirectDisplayID) -> Data? {
         guard let cgImage = CGDisplayCreateImage(displayID) else { return nil }
         return scaledPNG(from: cgImage, maxDimension: maxDimension)
     }

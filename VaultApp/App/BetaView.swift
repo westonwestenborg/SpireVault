@@ -102,7 +102,7 @@ struct BetaView: View {
                         .font(.system(size: 22, weight: .heavy, design: .serif))
                         .foregroundStyle(Theme.text)
                 }
-                Text("A floating AI panel that sits over Slay the Spire 2 and answers \"what should I do?\" with the actual screen as context. Bring your own API key — your screenshots and questions go straight to OpenAI or Anthropic, never through The Vault.")
+                Text("A floating AI panel that sits over Slay the Spire 2 and answers \"what should I do?\" with a screenshot as context. Bring your own API key — your screenshots and questions go straight to OpenAI or Anthropic, never through The Vault.")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.textSecondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -206,7 +206,7 @@ struct BetaView: View {
                     }
                     Divider().background(Theme.cardBorder.opacity(0.5))
                     screenCaptureStatusRow
-                    if NSScreen.screens.count > 1 {
+                    if #unavailable(macOS 14.0), NSScreen.screens.count > 1 {
                         Divider().background(Theme.cardBorder.opacity(0.5))
                         betaMonitorPicker
                     }
@@ -233,7 +233,7 @@ struct BetaView: View {
                     .font(.system(size: 12, weight: .heavy))
                     .foregroundStyle(Theme.textPrimary)
                 Text(granted
-                     ? "Permission granted — screenshots will capture fine."
+                     ? "Screen Recording permission granted."
                      : "Permission not granted. The Coach won't be able to see the game until you allow Screen Recording in System Settings.")
                     .font(.system(size: 10))
                     .foregroundStyle(Theme.textSecondary)
@@ -266,7 +266,7 @@ struct BetaView: View {
             Text("Game monitor")
                 .font(.system(size: 12, weight: .heavy))
                 .foregroundStyle(Theme.textPrimary)
-            Text("Which display is STS2 running on? Screenshots always capture this screen. Defaults to the leftmost monitor.")
+            Text("On macOS 13, the Coach captures the selected display. The default is the leftmost display.")
                 .font(.system(size: 10))
                 .foregroundStyle(Theme.textSecondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -514,7 +514,7 @@ struct BetaView: View {
             VStack(alignment: .leading, spacing: 14) {
                 privacyToggle(
                     title: "Attach screenshot to questions",
-                    sub: "When on, the active display is captured (downscaled to ~1280px) and sent with your question. Off = text-only mode using your tagged context.",
+                    sub: "Applies to chat, Assist, and decision buttons. The Coach sends the Slay the Spire 2 window on macOS 14 or later and the selected display on macOS 13.",
                     isOn: Binding(
                         get: { state.config.overlayAttachScreenshot },
                         set: { state.config.overlayAttachScreenshot = $0; state.config.save() }
@@ -615,7 +615,11 @@ struct BetaView: View {
                     Button {
                         Task { await state.aiService.whatShouldIDo() }
                     } label: {
-                        Label("Capture screen + ask", systemImage: "camera.viewfinder")
+                        if state.config.overlayAttachScreenshot {
+                            Label("Capture screen + ask", systemImage: "camera.viewfinder")
+                        } else {
+                            Label("Ask using run context", systemImage: "text.bubble")
+                        }
                     }
                     .controlSize(.small)
                     .disabled(state.aiService.isThinking || !OverlayKeychain.hasKey(for: currentProvider().keychainAccount))

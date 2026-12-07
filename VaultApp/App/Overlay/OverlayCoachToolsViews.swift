@@ -80,7 +80,7 @@ struct CoachResearchPanel: View {
     }
 
     private func usageCaption(_ response: OpenAICoachResearch.Response) -> String {
-        let tokens = response.usage.map { "\($0.totalTokens.formatted()) tokens" } ?? "Tokens unavailable"
+        let tokens = (response.usage?.totalTokens).map { "\($0.formatted()) tokens" } ?? "Tokens unavailable"
         let actions = response.webActions == 1 ? "1 web action" : "\(response.webActions) web actions"
         return "\(tokens) · \(actions) · See OpenAI usage in Beta for estimated costs."
     }
