@@ -298,6 +298,18 @@ choose when to save it. The coach can use a few relevant saved notes on the exac
 game build they were saved for. It sends selected notes and their source fields
 to your chosen coach provider along with the normal question.
 
+**OpenAI usage** in Beta shows the current calendar month, all usage tracked
+on this Mac, and the latest request. It includes OpenAI coach chat and research.
+The overlay footer shows the current month’s known estimate. Dollar figures
+use supported OpenAI model prices and search fees, before credits and tax.
+They are estimates from provider-reported usage. A partial or unpriced request
+can still have a known subtotal. Reasoning is part of output, and cache reads
+and writes are part of input.
+
+The ledger starts recording with this build. It keeps aggregate totals, the
+latest request’s usage and interrupted attempts, without storing prompts,
+screenshots, or keys. Clearing a chat leaves the ledger in place.
+
 ```mermaid
 flowchart LR
     User["You<br/>asks the coach"]

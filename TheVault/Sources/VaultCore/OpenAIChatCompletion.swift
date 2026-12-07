@@ -61,6 +61,7 @@ public enum OpenAIChatCompletion {
     public struct Response: Decodable {
         public let usage: Usage?
         public let serviceTier: String?
+        public let model: String?
         private let choices: [Choice]
 
         public var answer: String? { choices.first?.message?.content }
@@ -68,7 +69,7 @@ public enum OpenAIChatCompletion {
         public var finishReason: String? { choices.first?.finishReason }
 
         private enum CodingKeys: String, CodingKey {
-            case choices, usage
+            case choices, usage, model
             case serviceTier = "service_tier"
         }
 
@@ -88,15 +89,47 @@ public enum OpenAIChatCompletion {
         }
     }
 
+    /// Buffers usage for one HTTP attempt. Multiple SSE events must not become multiple charges.
+    public struct StreamUsage {
+        private var tokens: OpenAIUsageTokens?
+        private var model: String?
+        private var serviceTier: String?
+        private var receivedDone = false
+        private var cutShort = false
+        public private(set) var reachedOutputLimit = false
+
+        public init() {}
+
+        public mutating func observe(_ response: Response) {
+            tokens = response.usage?.tokens ?? tokens
+            model = response.model ?? model
+            serviceTier = response.serviceTier ?? serviceTier
+            if response.finishReason == "length" { reachedOutputLimit = true }
+            if response.finishReason == "content_filter" { cutShort = true }
+        }
+
+        public mutating func markDone() { receivedDone = true }
+
+        public var report: OpenAIUsageReport {
+            OpenAIUsageReport(model: model, serviceTier: serviceTier, tokens: tokens,
+                              isPartial: !receivedDone || reachedOutputLimit || cutShort)
+        }
+    }
+
     public struct Usage: Decodable {
         public let promptTokens: Int
         /// Includes reasoning tokens. Add prompt tokens, but do not add reasoning again.
         public let completionTokens: Int
         public var totalTokens: Int { promptTokens + completionTokens }
         public var reasoningTokens: Int { completionDetails?.reasoningTokens ?? 0 }
+        public var tokens: OpenAIUsageTokens {
+            OpenAIUsageTokens(input: promptTokens, output: completionTokens,
+                              cachedInput: promptDetails?.cachedTokens, cacheWrite: promptDetails?.cacheWriteTokens,
+                              reasoning: completionDetails?.reasoningTokens)
+        }
 
-        private let promptDetails: PromptDetails?
-        private let completionDetails: CompletionDetails?
+        private let promptDetails: OpenAIInputTokenDetails?
+        private let completionDetails: OpenAIOutputTokenDetails?
 
         private enum CodingKeys: String, CodingKey {
             case promptTokens = "prompt_tokens"
@@ -105,48 +138,8 @@ public enum OpenAIChatCompletion {
             case completionDetails = "completion_tokens_details"
         }
 
-        private struct PromptDetails: Decodable {
-            let cachedTokens: Int?
-            let cacheWriteTokens: Int?
-
-            enum CodingKeys: String, CodingKey {
-                case cachedTokens = "cached_tokens"
-                case cacheWriteTokens = "cache_write_tokens"
-            }
-        }
-
-        private struct CompletionDetails: Decodable {
-            let reasoningTokens: Int?
-
-            enum CodingKeys: String, CodingKey {
-                case reasoningTokens = "reasoning_tokens"
-            }
-        }
-
         public func estimatedStandardCost(model: String, serviceTier: String?) -> Double? {
-            guard serviceTier == nil || serviceTier == "default" else { return nil }
-            // The estimate below covers standard short-context rates only.
-            if OpenAIChatCompletion.reasoningModels.contains(model), promptTokens > 272_000 {
-                return nil
-            }
-            // Standard short-context USD per million tokens as of 2026-12-06.
-            // https://developers.openai.com/api/docs/pricing
-            // Cache writes use the Chat Completions default 30-minute duration.
-            let rates: (input: Double, cached: Double, cacheWrite: Double, output: Double)
-            switch model {
-            case "gpt-6.2-sol": rates = (2, 0.10, 2.50, 10)
-            case "gpt-6.2-astra": rates = (8, 0.40, 10, 40)
-            case "gpt-4o-mini", "gpt-4o-mini-2024-07-18": rates = (0.15, 0.075, 0.15, 0.60)
-            case "gpt-4o", "gpt-4o-2024-08-06", "gpt-4o-2024-11-20": rates = (2.50, 1.25, 2.50, 10)
-            case "gpt-4.1-mini", "gpt-4.1-mini-2025-04-14": rates = (0.40, 0.10, 0.40, 1.60)
-            case "gpt-4.1", "gpt-4.1-2025-04-14": rates = (2, 0.50, 2, 8)
-            default: return nil
-            }
-            let cached = promptDetails?.cachedTokens ?? 0
-            let written = promptDetails?.cacheWriteTokens ?? 0
-            let uncached = max(0, promptTokens - cached - written)
-            return (Double(uncached) * rates.input + Double(cached) * rates.cached
-                    + Double(written) * rates.cacheWrite + Double(completionTokens) * rates.output) / 1_000_000
+            tokens.estimatedStandardCost(model: model, serviceTier: serviceTier ?? "default")
         }
     }
 }

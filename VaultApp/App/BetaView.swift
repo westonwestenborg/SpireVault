@@ -69,6 +69,8 @@ struct BetaView: View {
             } label: {
                 Label("Saved lessons", systemImage: "bookmark").font(.headline)
             }
+            Divider()
+            CoachUsageView()
         }
         .premiumPanel(padding: 14, cornerRadius: 10)
     }

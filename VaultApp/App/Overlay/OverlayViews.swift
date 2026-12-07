@@ -805,37 +805,15 @@ struct OverlayExpandedView: View {
         }
     }
 
-    /// Usage reported by OpenAI. Interrupted streams may omit the final usage event.
-    @ViewBuilder
     private var spendMeter: some View {
-        let tokens = state.aiService.sessionTokensSpent
-        let reasoning = state.aiService.sessionReasoningTokens
-        if tokens > 0, state.aiService.currentProvider() == .openai {
-            HStack(spacing: 4) {
-                Text("OpenAI")
-                    .font(.system(size: 9.5, weight: .medium))
-                if let cost = state.aiService.sessionCostUSD {
-                    Text(formatCost(cost))
-                        .font(.system(size: 9.5, weight: .heavy, design: .monospaced))
-                }
-                Text(formatTokens(tokens))
-                    .font(.system(size: 9.5, design: .monospaced))
-                    .foregroundStyle(.white.opacity(0.35))
-            }
-            .foregroundStyle(.white.opacity(0.5))
-            .help("OpenAI chat reported \(tokens) tokens (\(reasoning) reasoning). This standard-rate estimate excludes research. Interrupted calls may incur unreported charges.")
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            let period = state.aiService.openAIUsage.monthToDate(at: context.date)
+            Text("MTD \(CoachUsageView.dollars(period.knownCostUSD))\(period.unpriced > 0 ? " · partial" : "")")
+                .font(.system(size: 9.5, weight: .semibold, design: .monospaced))
+                .foregroundStyle(.white.opacity(0.72))
+                .help("Estimated OpenAI costs month to date. See Usage in Beta for request and token details.")
         }
-    }
-
-    private func formatCost(_ usd: Double) -> String {
-        if usd < 0.01 { return "<$0.01" }
-        if usd < 1   { return String(format: "$%.3f", usd) }
-        return String(format: "$%.2f", usd)
-    }
-
-    private func formatTokens(_ n: Int) -> String {
-        if n < 1000 { return "\(n)t" }
-        return String(format: "%.1fkt", Double(n) / 1000)
+        .fixedSize()
     }
 }
 

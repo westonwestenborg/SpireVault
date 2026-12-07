@@ -5,6 +5,8 @@ import SwiftUI
 import ScreenCaptureKit
 import enum VaultCore.OpenAIChatCompletion
 import enum VaultCore.OpenAICoachResearch
+import struct VaultCore.OpenAIUsageLedger
+import struct VaultCore.OpenAIUsageReport
 import struct VaultCore.CoachGameCatalog
 import struct VaultCore.CoachLesson
 import struct VaultCore.CoachLessonStore
@@ -336,6 +338,8 @@ final class OverlayAIService: ObservableObject {
     @Published private(set) var isResearching = false
     @Published private(set) var savedLessons: [CoachLesson] = []
     @Published private(set) var lessonLoadError: String?
+    @Published private(set) var openAIUsage = OpenAIUsageLedger()
+    @Published private(set) var usageStorageError: String?
 
     // MARK: - Plumbing
 
@@ -355,6 +359,9 @@ final class OverlayAIService: ObservableObject {
     private let gameReference = STS2CoachReference()
     private let lessonStore = CoachLessonStore(file: URL.applicationSupportDirectory
         .appendingPathComponent("AscensionCompanion/vault/coach-lessons.json"))
+    private let usageFile = URL.applicationSupportDirectory
+        .appendingPathComponent("AscensionCompanion/vault/coach-openai-usage.json")
+    private var usageFileReadable = true
     private lazy var researchSession: URLSession = {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForResource = OpenAICoachResearch.timeout
@@ -380,6 +387,7 @@ final class OverlayAIService: ObservableObject {
         cfg.timeoutIntervalForResource = 90
         self.session = URLSession(configuration: cfg)
         loadLessons()
+        loadUsage()
     }
 
     /// Read the live save right now (bypasses cache) AND emit any
@@ -483,6 +491,10 @@ final class OverlayAIService: ObservableObject {
             let request = try OpenAICoachResearch.request(
                 apiKey: key, question: question, release: researchRelease
             )
+            let tracking = beginUsage(.research)
+            var report = OpenAIUsageReport(model: nil, serviceTier: nil, tokens: nil, isPartial: true,
+                                           searchFeesReported: false)
+            defer { finishUsage(tracking, report: report) }
             let (data, response) = try await researchSession.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw OverlayAIError.malformed("OpenAI returned an invalid research response.")
@@ -493,6 +505,7 @@ final class OverlayAIService: ObservableObject {
             guard let result = try? JSONDecoder().decode(OpenAICoachResearch.Response.self, from: data) else {
                 throw OverlayAIError.malformed("OpenAI returned unreadable research results.")
             }
+            report = result.usageReport
             researchResponse = result
         } catch let error as URLError where error.code == .timedOut {
             researchError = "Research timed out. You can retry or return to the Coach for local advice."
@@ -529,15 +542,11 @@ final class OverlayAIService: ObservableObject {
 
     // MARK: - Public actions
 
-    /// Reset the visible chat. Doesn't touch the API key. Also zeros
-    /// the session-spend counters so the footer reflects "this is the
-    /// new session" instead of carrying stale numbers across a
-    /// conversation reset.
+    /// Reset the visible chat while preserving the local usage ledger.
     func clearConversation() {
         messages.removeAll()
         lastError = nil
         statusLine = nil
-        resetSpend()
         // Snapshot diff baseline stays — we still want tracker chips
         // for whatever happens next without first re-baselining off a
         // stale read. Setting to current snap ensures the very next
@@ -1396,29 +1405,35 @@ final class OverlayAIService: ObservableObject {
 
     // MARK: - Token + spend tracking
 
-    /// Tokens reported by completed OpenAI requests in this overlay session.
-    @Published private(set) var sessionTokensSpent: Int = 0
-    @Published private(set) var sessionReasoningTokens: Int = 0
-    /// Standard-rate estimate. Nil if any recorded request could not be priced.
-    @Published private(set) var sessionCostUSD: Double? = 0
-
-    private func recordOpenAIUsage(_ response: OpenAIChatCompletion.Response, model: String) {
-        guard let usage = response.usage else { return }
-        sessionTokensSpent += usage.totalTokens
-        sessionReasoningTokens += usage.reasoningTokens
-        if let total = sessionCostUSD,
-           let cost = usage.estimatedStandardCost(model: model, serviceTier: response.serviceTier) {
-            sessionCostUSD = total + cost
-        } else {
-            sessionCostUSD = nil
+    private func loadUsage() {
+        do {
+            openAIUsage = try OpenAIUsageLedger.load(from: usageFile)
+            if openAIUsage.recoverInterruptedRequests() { saveUsage() }
+        } catch {
+            usageFileReadable = false
+            usageStorageError = "Usage history could not be loaded. New estimates are available for this launch."
         }
     }
 
-    /// Reset the session counters (e.g. when the player clears chat).
-    func resetSpend() {
-        sessionTokensSpent = 0
-        sessionReasoningTokens = 0
-        sessionCostUSD = 0
+    private func beginUsage(_ kind: OpenAIUsageLedger.Kind) -> UUID {
+        let id = openAIUsage.begin(kind)
+        saveUsage()
+        return id
+    }
+
+    private func finishUsage(_ id: UUID, report: OpenAIUsageReport) {
+        openAIUsage.finish(id, with: report)
+        saveUsage()
+    }
+
+    private func saveUsage() {
+        guard usageFileReadable else { return }
+        do {
+            try openAIUsage.save(to: usageFile)
+            usageStorageError = nil
+        } catch {
+            usageStorageError = "Usage changes could not be saved to this Mac."
+        }
     }
 
     /// Quick "Recap" — summarize what we've discussed so far. Useful
@@ -1778,6 +1793,9 @@ final class OverlayAIService: ObservableObject {
             model: model, apiKey: apiKey, system: system, question: userQuestion,
             screenshotPNG: screenshotPNG, history: history, streaming: false
         )
+        let tracking = beginUsage(.chat)
+        var report = OpenAIUsageReport(model: nil, serviceTier: nil, tokens: nil, isPartial: true)
+        defer { finishUsage(tracking, report: report) }
         let (data, resp) = try await openAISession(for: model).data(for: request)
         guard let http = resp as? HTTPURLResponse else {
             throw OverlayAIError.network("OpenAI returned a malformed response")
@@ -1788,7 +1806,10 @@ final class OverlayAIService: ObservableObject {
         guard let response = try? JSONDecoder().decode(OpenAIChatCompletion.Response.self, from: data) else {
             throw OverlayAIError.malformed("OpenAI returned a malformed completion")
         }
-        recordOpenAIUsage(response, model: model)
+        report = OpenAIUsageReport(
+            model: response.model, serviceTier: response.serviceTier, tokens: response.usage?.tokens,
+            isPartial: response.finishReason == "length" || response.finishReason == "content_filter"
+        )
         if response.finishReason == "length" { throw OverlayAIError.outputLimit }
         guard let answer = response.answer, !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             throw OverlayAIError.malformed("OpenAI returned an empty completion")
@@ -1959,6 +1980,9 @@ final class OverlayAIService: ObservableObject {
                         model: model, apiKey: apiKey, system: system, question: userQuestion,
                         screenshotPNG: screenshotPNG, history: history, streaming: true
                     )
+                    let tracking = beginUsage(.chat)
+                    var usage = OpenAIChatCompletion.StreamUsage()
+                    defer { finishUsage(tracking, report: usage.report) }
                     let (bytes, resp) = try await openAISession(for: model).bytes(for: request)
                     if let http = resp as? HTTPURLResponse, http.statusCode != 200 {
                         // Drain the body so we can show a real error
@@ -1972,26 +1996,25 @@ final class OverlayAIService: ObservableObject {
                         )
                     }
 
-                    var reachedOutputLimit = false
                     for try await line in bytes.lines {
                         if Task.isCancelled { break }
                         // OpenAI prefixes every event with "data: ".
                         // The terminal sentinel is literally "data: [DONE]".
                         guard line.hasPrefix("data: ") else { continue }
                         let payload = String(line.dropFirst(6))
-                        if payload == "[DONE]" { break }
+                        if payload == "[DONE]" {
+                            usage.markDone()
+                            break
+                        }
                         guard let response = try? JSONDecoder().decode(
                             OpenAIChatCompletion.Response.self, from: Data(payload.utf8)
                         ) else { continue }
                         if let chunk = response.delta, !chunk.isEmpty {
                             continuation.yield(chunk)
                         }
-                        if response.finishReason == "length" { reachedOutputLimit = true }
-                        // The final usage-only event has an empty choices array.
-                        // Capture it before the [DONE] sentinel.
-                        recordOpenAIUsage(response, model: model)
+                        usage.observe(response)
                     }
-                    if reachedOutputLimit { throw OverlayAIError.outputLimit }
+                    if usage.reachedOutputLimit { throw OverlayAIError.outputLimit }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

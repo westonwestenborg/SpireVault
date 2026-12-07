@@ -41,17 +41,39 @@ public enum OpenAICoachResearch {
 
     public struct Response: Decodable, Equatable {
         public let usage: Usage?
+        public let model: String?
+        public let serviceTier: String?
         private let status: String?
         private let output: [Output]?
         private let error: ResponseError?
         private let incompleteDetails: IncompleteDetails?
 
         private enum CodingKeys: String, CodingKey {
-            case status, output, usage, error
+            case status, output, usage, error, model
+            case serviceTier = "service_tier"
             case incompleteDetails = "incomplete_details"
         }
 
-        public var webActions: Int { output?.filter { $0.type == "web_search_call" }.count ?? 0 }
+        private var webCalls: [Output] { output?.filter { $0.type == "web_search_call" } ?? [] }
+        public var webActions: Int { webCalls.count }
+
+        public var usageReport: OpenAIUsageReport {
+            var searches = 0
+            var searchFeesReported = status == "completed" && output != nil
+            for call in webCalls {
+                switch call.action?.type {
+                case "search" where call.status == "completed" || call.status == nil && status == "completed":
+                    searches += 1
+                case "open_page", "find_in_page":
+                    break
+                default:
+                    searchFeesReported = false
+                }
+            }
+            return OpenAIUsageReport(model: model, serviceTier: serviceTier, tokens: usage?.tokens,
+                                     isPartial: status != "completed", knownSearches: searches,
+                                     searchFeesReported: searchFeesReported)
+        }
 
         public var paragraphs: [Paragraph] {
             (output ?? []).filter { $0.type == "message" && $0.role == "assistant" }
@@ -85,8 +107,26 @@ public enum OpenAICoachResearch {
     }
 
     public struct Usage: Decodable, Equatable {
-        public let totalTokens: Int
-        private enum CodingKeys: String, CodingKey { case totalTokens = "total_tokens" }
+        private let reportedTotal: Int?
+        private let input: Int?
+        private let output: Int?
+        private let inputDetails: OpenAIInputTokenDetails?
+        private let outputDetails: OpenAIOutputTokenDetails?
+
+        public var totalTokens: Int? { tokens.total }
+        public var tokens: OpenAIUsageTokens {
+            OpenAIUsageTokens(input: input, output: output, total: reportedTotal,
+                              cachedInput: inputDetails?.cachedTokens, cacheWrite: inputDetails?.cacheWriteTokens,
+                              reasoning: outputDetails?.reasoningTokens)
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case reportedTotal = "total_tokens"
+            case input = "input_tokens"
+            case output = "output_tokens"
+            case inputDetails = "input_tokens_details"
+            case outputDetails = "output_tokens_details"
+        }
     }
 
     public struct Paragraph: Equatable {
@@ -192,8 +232,12 @@ public enum OpenAICoachResearch {
     private struct Output: Decodable, Equatable {
         let type: String
         let role: String?
+        let status: String?
+        let action: WebAction?
         let content: [Content]?
     }
+
+    private struct WebAction: Decodable, Equatable { let type: String? }
 
     private struct Content: Decodable, Equatable {
         let type: String
