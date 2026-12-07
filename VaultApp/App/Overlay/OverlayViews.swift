@@ -1695,6 +1695,13 @@ struct OverlayProviderTile: View {
 struct ChatBubble: View {
     let message: OverlayAIService.Message
 
+    private var displayedText: AttributedString {
+        if message.role == .assistant, message.localOnly != true, !message.text.hasPrefix("⚠︎ ") {
+            return CoachChatMarkdown.render(message.text)
+        }
+        return AttributedString(message.text)
+    }
+
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             switch message.role {
@@ -1788,7 +1795,7 @@ struct ChatBubble: View {
                         .foregroundStyle(textColor.opacity(0.55))
                         .italic()
                 } else {
-                    Text(message.text)
+                    Text(displayedText)
                         .font(.system(size: 12))
                         .foregroundStyle(textColor)
                         .multilineTextAlignment(alignment == .leading ? .leading : .trailing)
@@ -1964,7 +1971,7 @@ private struct PathNodeRow: View {
                         .foregroundStyle(.white.opacity(0.35))
                 }
                 if let why = node.why, !why.isEmpty {
-                    Text(why)
+                    Text(CoachChatMarkdown.render(why))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.65))
                         .fixedSize(horizontal: false, vertical: true)
@@ -2244,7 +2251,7 @@ private struct RewardOptionRow: View {
                 Spacer(minLength: 0)
             }
             if let why = option.why, !why.isEmpty {
-                Text(why)
+                Text(CoachChatMarkdown.render(why))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.65))
                     .fixedSize(horizontal: false, vertical: true)
@@ -2253,7 +2260,7 @@ private struct RewardOptionRow: View {
             if let syns = option.synergies, !syns.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(syns, id: \.self) { s in
-                        Text(s)
+                        Text(CoachChatMarkdown.render(s))
                             .font(.system(size: 9, weight: .heavy))
                             .foregroundStyle(.white.opacity(0.7))
                             .padding(.horizontal, 5)
@@ -2468,7 +2475,7 @@ private struct ShopItemRow: View {
                     .background(Capsule().fill(meta.tint))
             }
             if let why = item.why, !why.isEmpty {
-                Text(why)
+                Text(CoachChatMarkdown.render(why))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.62))
                     .fixedSize(horizontal: false, vertical: true)
@@ -2568,7 +2575,7 @@ private struct EventOptionRow: View {
                 Spacer(minLength: 0)
             }
             if let why = option.why, !why.isEmpty {
-                Text(why)
+                Text(CoachChatMarkdown.render(why))
                     .font(.system(size: 10.5))
                     .foregroundStyle(.white.opacity(0.62))
                     .fixedSize(horizontal: false, vertical: true)
@@ -2716,7 +2723,7 @@ struct CombatPlanCard: View {
                 .font(.system(size: 10, weight: .heavy))
                 .foregroundStyle(.white.opacity(0.45))
                 .padding(.top, 1)
-            Text(next)
+            Text(CoachChatMarkdown.render(next))
                 .font(.system(size: 11))
                 .foregroundStyle(.white.opacity(0.75))
                 .fixedSize(horizontal: false, vertical: true)
@@ -2774,7 +2781,7 @@ private struct CombatPlayRow: View {
                     Spacer(minLength: 0)
                 }
                 if let why = play.why, !why.isEmpty {
-                    Text(why)
+                    Text(CoachChatMarkdown.render(why))
                         .font(.system(size: 10.5))
                         .foregroundStyle(.white.opacity(0.62))
                         .fixedSize(horizontal: false, vertical: true)
