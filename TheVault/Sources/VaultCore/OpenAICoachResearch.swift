@@ -95,9 +95,10 @@ public enum OpenAICoachResearch {
 
         public var sourceURLs: [URL] { annotations.compactMap(\.webURL) }
         public var hasSources: Bool { !sourceURLs.isEmpty }
-        public var plainText: String { Self.withoutCitationMarkers(text[...]) }
+        public var plainText: String { visibleText(in: text.startIndex..<text.endIndex, removing: markup) }
 
         public func attributedText() -> AttributedString {
+            let markup = self.markup
             var insertions: [String.Index: [(URL, String)]] = [:]
             let scalars = text.unicodeScalars
             for annotation in annotations {
@@ -107,7 +108,8 @@ public enum OpenAICoachResearch {
                    start >= 0, end > start,
                    let scalarIndex = scalars.index(scalars.startIndex, offsetBy: end, limitedBy: scalars.endIndex),
                    let index = String.Index(scalarIndex, within: text) {
-                    position = index
+                    // Render an annotation after a whole Markdown link or citation marker.
+                    position = markup.first { $0.range.contains(index) }?.range.upperBound ?? index
                 } else {
                     position = text.endIndex
                 }
@@ -120,7 +122,7 @@ public enum OpenAICoachResearch {
             var result = AttributedString()
             var cursor = text.startIndex
             for index in insertions.keys.sorted() {
-                result += AttributedString(Self.withoutCitationMarkers(text[cursor..<index]))
+                result += AttributedString(visibleText(in: cursor..<index, removing: markup))
                 for (url, title) in insertions[index, default: []] {
                     var citation = AttributedString(" [\(title)]")
                     citation.link = url
@@ -128,14 +130,58 @@ public enum OpenAICoachResearch {
                 }
                 cursor = index
             }
-            result += AttributedString(Self.withoutCitationMarkers(text[cursor...]))
+            result += AttributedString(visibleText(in: cursor..<text.endIndex, removing: markup))
             return result
         }
 
-        private static func withoutCitationMarkers(_ text: Substring) -> String {
-            text.replacingOccurrences(
-                of: #"cite[^]*"#, with: "", options: .regularExpression
-            )
+        private struct Markup {
+            let range: Range<String.Index>
+            let replacement: String
+        }
+
+        private static let citationMarkup = try! NSRegularExpression(
+            pattern: #"cite[^]*|\[([^\]\r\n]+)\]\(((?:[^\s()]|\([^\s()]*\))+)\)"#
+        )
+
+        private var markup: [Markup] {
+            let citedLinks = Set(sourceURLs.compactMap { Self.withoutTracking($0.absoluteString) })
+            return Self.citationMarkup.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+                guard let range = Range(match.range, in: text) else { return nil }
+                guard let label = Range(match.range(at: 1), in: text),
+                      let destination = Range(match.range(at: 2), in: text) else {
+                    return Markup(range: range, replacement: "")
+                }
+                if text[..<range.lowerBound].last == "(", text[range.upperBound...].first == ")",
+                   let url = Self.withoutTracking(String(text[destination])), citedLinks.contains(url) {
+                    let opening = text.index(before: range.lowerBound)
+                    let start = text[..<opening].last == " " ? text.index(before: opening) : opening
+                    let end = text.index(after: range.upperBound)
+                    return Markup(range: start..<end, replacement: "")
+                }
+                // Keep descriptive link text. Only API citation annotations produce clickable URLs.
+                return Markup(range: range, replacement: String(text[label]))
+            }
+        }
+
+        private static func withoutTracking(_ url: String) -> URL? {
+            guard var components = URLComponents(string: url) else { return nil }
+            if let items = components.queryItems {
+                let retained = items.filter { !$0.name.lowercased().hasPrefix("utm_") }
+                components.queryItems = retained.isEmpty ? nil : retained
+            }
+            return components.url
+        }
+
+        private func visibleText(in range: Range<String.Index>, removing markup: [Markup]) -> String {
+            var visible = ""
+            var cursor = range.lowerBound
+            for change in markup where range.contains(change.range.lowerBound) && change.range.upperBound <= range.upperBound {
+                visible += text[cursor..<change.range.lowerBound]
+                visible += change.replacement
+                cursor = change.range.upperBound
+            }
+            visible += text[cursor..<range.upperBound]
+            return visible
         }
     }
 

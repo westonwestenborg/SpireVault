@@ -53,6 +53,26 @@ final class OpenAICoachResearchTests: XCTestCase {
         XCTAssertEqual(response.webActions, 1)
     }
 
+    func testResearchFormattingReplacesRedundantMarkdownCitationAndKeepsVerifiedLink() throws {
+        let steam = "https://steamcommunity.com/app/2868840/announcements/?l=english"
+        let before = "🧊é It changed. ("
+        let annotated = "[steamcommunity.com](\(steam)"
+        let response = try decode("""
+        {"status":"completed","output":[{"type":"web_search_call","status":"completed"},
+          {"type":"message","role":"assistant","content":[{"type":"output_text",
+           "text":"\(before)\(annotated))) See [the discussion](https://example.com/thread).",
+           "annotations":[{"type":"url_citation","start_index":\(before.unicodeScalars.count),
+             "end_index":\((before + annotated).unicodeScalars.count),
+             "url":"\(steam)&utm_source=chatgpt.com","title":"Steam Community :: Slay the Spire 2"}]}]}]}
+        """)
+        let paragraph = try XCTUnwrap(response.paragraphs.first)
+        let formatted = paragraph.attributedText()
+        XCTAssertEqual(String(formatted.characters), "🧊é It changed. [Steam Community :: Slay the Spire 2] See the discussion.")
+        XCTAssertEqual(formatted.runs.compactMap(\.link).map(\.absoluteString), [steam + "&utm_source=chatgpt.com"])
+        XCTAssertEqual(paragraph.plainText, "🧊é It changed. See the discussion.")
+        XCTAssertEqual(paragraph.sourceURLs.map(\.absoluteString), [steam + "&utm_source=chatgpt.com"])
+    }
+
     func testResponseReportsIncompleteFailureAndMissingEvidence() throws {
         let incomplete = try decode("""
         {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},
