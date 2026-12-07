@@ -13,6 +13,8 @@ final class OpenAIChatCompletionTests: XCTestCase {
                 XCTAssertEqual(body["service_tier"] as? String, "default")
                 XCTAssertNil(body["temperature"])
                 XCTAssertNil(body["max_tokens"])
+                XCTAssertEqual(body["prompt_cache_options"] as? [String: String], ["mode": "explicit", "ttl": "30m"])
+                XCTAssertEqual(body["prompt_cache_key"] as? String, "the-vault-coach-v2")
                 XCTAssertEqual(body["stream"] as? Bool, streaming ? true : nil)
                 let options = body["stream_options"] as? [String: Bool]
                 XCTAssertEqual(options?["include_usage"], streaming ? true : nil)
@@ -33,6 +35,8 @@ final class OpenAIChatCompletionTests: XCTestCase {
         XCTAssertEqual(body["temperature"] as? Double, 0.4)
         XCTAssertNil(body["reasoning_effort"])
         XCTAssertNil(body["max_completion_tokens"])
+        XCTAssertNil(body["prompt_cache_options"])
+        XCTAssertNil(body["prompt_cache_key"])
         XCTAssertEqual((body["stream_options"] as? [String: Bool])?["include_usage"], true)
         let messages = try XCTUnwrap(body["messages"] as? [[String: Any]])
         XCTAssertEqual(messages.first?["role"] as? String, "system")
@@ -77,6 +81,43 @@ final class OpenAIChatCompletionTests: XCTestCase {
         )
         XCTAssertNil(usage.estimatedStandardCost(model: "custom-model", serviceTier: finalEvent.serviceTier))
         XCTAssertNil(usage.estimatedStandardCost(model: "gpt-6.2-sol", serviceTier: "priority"))
+    }
+
+    func testChangingBattleStatePreservesExplicitCachePrefix() throws {
+        func body(_ state: String, _ question: String, _ image: Data, _ history: [(role: String, text: String)]) throws -> [String: Any] {
+            let request = try OpenAIChatCompletion.request(
+                model: "gpt-6.2-astra", apiKey: "test", system: "Stable coaching instructions.",
+                stableReference: "[game-reference] Bash: apply Vulnerable.",
+                currentContext: state, history: history, question: question,
+                screenshotPNG: image, streaming: true
+            )
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
+        }
+        let first = try body("HP 80; energy 3", "Play Bash?", Data([1]), [])
+        let second = try body("HP 72; energy 1", "Block now?", Data([2]), [("user", "Play Bash?"), ("assistant", "Yes.")])
+        let firstMessages = try XCTUnwrap(first["messages"] as? [[String: Any]])
+        let secondMessages = try XCTUnwrap(second["messages"] as? [[String: Any]])
+        for index in 0...1 {
+            let original = try JSONSerialization.data(withJSONObject: firstMessages[index], options: .sortedKeys)
+            let next = try JSONSerialization.data(withJSONObject: secondMessages[index], options: .sortedKeys)
+            XCTAssertEqual(original, next)
+            let blocks = try XCTUnwrap(secondMessages[index]["content"] as? [[String: Any]])
+            XCTAssertEqual(blocks.last?["prompt_cache_breakpoint"] as? [String: String], ["mode": "explicit"])
+        }
+        XCTAssertEqual(secondMessages[1]["role"] as? String, "user")
+        let tail = try XCTUnwrap(secondMessages.last?["content"] as? [[String: Any]])
+        XCTAssertEqual(tail[0]["text"] as? String, "HP 72; energy 1")
+        XCTAssertEqual(tail[1]["text"] as? String, "Block now?")
+        XCTAssertEqual((tail[2]["image_url"] as? [String: String])?["url"], "data:image/png;base64,Ag==")
+        XCTAssertTrue(tail.allSatisfy { $0["prompt_cache_breakpoint"] == nil })
+    }
+
+    func testOversizedCurrentRequestFailsInsteadOfTruncatingDecision() throws {
+        XCTAssertThrowsError(try OpenAIChatCompletion.request(
+            model: "gpt-6.2-astra", apiKey: "test", system: "Coach.",
+            history: [], question: String(repeating: "x", count: 128 * 1024 + 1),
+            screenshotPNG: nil, streaming: false
+        ))
     }
 
     func testNonStreamingResponseReportsContentAndUsageTogether() throws {

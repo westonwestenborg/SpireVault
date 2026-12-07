@@ -27,6 +27,31 @@ final class CoachGameCatalogTests: XCTestCase {
         XCTAssertFalse(facts.contains("Unseen option"))
     }
 
+    func testOwnedReferenceStaysStableAcrossBattleDecisions() throws {
+        let catalog = try XCTUnwrap(CoachGameCatalog(data: fixture, release: try release()))
+        let first = catalog.referenceBlocks(
+            deck: ["CARD.HAZE+1", "CARD.BODY_SLAM"], relics: ["RELIC.ANCHOR"], potions: ["POTION.AMBERGRIS"],
+            character: "fool", mode: nil, ascension: nil, question: "", visibleTitles: ["Strike+"]
+        )
+        let next = catalog.referenceBlocks(
+            deck: ["CARD.BODY_SLAM", "CARD.HAZE+1"], relics: ["RELIC.ANCHOR"], potions: [],
+            character: "fool", mode: nil, ascension: nil, question: "Should I take Outbreak?", visibleTitles: []
+        )
+        XCTAssertEqual(first.stable, next.stable)
+        XCTAssertTrue(first.stable.contains("Haze+ [card]"))
+        XCTAssertTrue(first.stable.contains("Anchor [relic]"))
+        XCTAssertFalse(first.stable.contains("Ambergris"))
+        XCTAssertTrue(first.decision.contains("Ambergris [potion]"))
+        XCTAssertTrue(first.decision.contains("fool starter"))
+        XCTAssertTrue(next.decision.contains("Outbreak [card]"))
+        XCTAssertFalse(next.decision.contains("Haze"))
+        let changedDeck = catalog.referenceBlocks(
+            deck: ["CARD.BODY_SLAM", "CARD.HAZE"], relics: ["RELIC.ANCHOR"], potions: [],
+            character: "fool", mode: nil, ascension: nil, question: "", visibleTitles: []
+        )
+        XCTAssertNotEqual(changedDeck.stable, first.stable)
+    }
+
     func testAmbiguousStarterNamesRequireMatchingCharacter() throws {
         let catalog = try XCTUnwrap(CoachGameCatalog(data: fixture, release: try release()))
         XCTAssertTrue(catalog.visibleReferences(titles: ["Strike+"], question: "", character: nil).isEmpty)

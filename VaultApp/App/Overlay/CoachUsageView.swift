@@ -25,6 +25,11 @@ struct CoachUsageView: View {
                 if let issue = service.usageStorageError {
                     Text(issue).foregroundStyle(.orange)
                 }
+                if service.historyWasClipped {
+                    Text("The latest request used only recent conversation to stay within the coach’s size limit. Current game state and your question were kept.")
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if all.requests == 0 {
                     Text("No completed attempts tracked yet. Earlier usage isn’t included.")
                         .foregroundStyle(.secondary)
@@ -79,6 +84,11 @@ struct CoachUsageView: View {
             Text("Latest tracked request").fontWeight(.semibold)
             Text("\(kind) · \(entry.date.formatted(date: .abbreviated, time: .shortened)) · \(model) · \(tier)")
             Text("\(Self.tokens(reported?.total)) total tokens · \(Self.tokens(reported?.input)) input · \(Self.tokens(reported?.output)) output · \(Self.tokens(reported?.cachedInput)) cached · \(Self.tokens(reported?.cacheWrite)) writes · \(Self.tokens(reported?.reasoning)) reasoning")
+            if entry.kind == .chat, let input = reported?.input, input > 0, let cached = reported?.cachedInput {
+                Text("Cache reused \((Double(cached) / Double(input)).formatted(.percent.precision(.fractionLength(0)))) of this request’s input, as reported by OpenAI.")
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if entry.kind == .research {
                 Text("Search fees: \(Self.dollars(entry.report.knownSearches > 0 || entry.report.searchFeesReported ? entry.searchCostUSD : nil)) · \(entry.report.knownSearches.formatted()) reported billable searches")
             }

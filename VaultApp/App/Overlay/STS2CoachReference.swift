@@ -14,27 +14,27 @@ final class STS2CoachReference {
 
     private var cache: CachedCatalog?
 
-    func promptBlock(
-        snapshot: STS2LiveSaveReader.LiveRunSnapshot?, question: String, visibleTitles: [String]
-    ) -> String {
-        guard let release = installedRelease() else {
-            return "[game-reference] Installed game build unknown. No verified definitions."
+    func promptBlocks(
+        release: CoachGameCatalog.GameRelease?, snapshot: STS2LiveSaveReader.LiveRunSnapshot?,
+        question: String, visibleTitles: [String]
+    ) -> (stable: String, decision: String) {
+        guard let release else {
+            return ("[game-reference] Installed game build unknown. No verified definitions.", "")
         }
         let build = "[game-reference] Installed Slay the Spire 2 \(release.version), game commit \(release.commit)."
         guard let catalog = catalog(for: release) else {
-            return build + " No matching local catalog. Verify effects against visible game text."
+            return (build + " No matching local catalog. Verify effects against visible game text.", "")
         }
 
         let active = snapshot.flatMap { $0.inProgress ? $0 : nil }
-        let facts = catalog.promptBlock(
+        let facts = catalog.referenceBlocks(
             deck: active?.deck ?? [], relics: active?.relics ?? [], potions: active?.potions ?? [],
-            enchantments: [], character: active?.character,
-            mode: active?.gameMode == "normal" ? "standard" : active?.gameMode,
+            character: active?.character, mode: active?.gameMode == "normal" ? "standard" : active?.gameMode,
             ascension: active?.ascension, question: question, visibleTitles: visibleTitles
         )
         let provenance = " Definitions: Spire Codex archive \(catalog.sourceCommit.prefix(12))."
-        if facts.isEmpty { return build + provenance + " No matching definitions for this request." }
-        return build + provenance + "\n" + facts
+        let stable = [build + provenance, facts.stable].filter { !$0.isEmpty }.joined(separator: "\n")
+        return (stable, facts.decision)
     }
 
     /// Vision works locally on the same frame already captured for the coach.

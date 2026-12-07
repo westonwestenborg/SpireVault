@@ -11,11 +11,16 @@ public enum OpenAIChatCompletion {
         model: String,
         apiKey: String,
         system: String,
+        stableReference: String = "",
+        currentContext: String = "",
         history: [(role: String, text: String)],
         question: String,
         screenshotPNG: Data?,
         streaming: Bool
     ) throws -> URLRequest {
+        try CoachConversationHistory.validateRequestText(
+            [system, stableReference, currentContext, question] + history.map(\.text)
+        )
         let url = URL(string: "https://api.openai.com/v1/chat/completions")!
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
@@ -24,9 +29,24 @@ public enum OpenAIChatCompletion {
 
         let usesReasoning = reasoningModels.contains(model)
         let instructionRole = usesReasoning ? "developer" : "system"
-        var messages: [[String: Any]] = [["role": instructionRole, "content": system]]
+        // Explicit boundaries preserve reusable material even when the current
+        // screenshot, save snapshot, question, or rolling history changes.
+        // Keep game data in the user role; it must not become instructions.
+        func reusableText(_ text: String) -> Any {
+            guard usesReasoning else { return text }
+            return [["type": "text", "text": text,
+                     "prompt_cache_breakpoint": ["mode": "explicit"]]] as [[String: Any]]
+        }
+        var messages: [[String: Any]] = [["role": instructionRole, "content": reusableText(system)]]
+        if !stableReference.isEmpty {
+            messages.append(["role": "user", "content": reusableText(stableReference)])
+        }
         messages += history.map { ["role": $0.role, "content": $0.text] }
-        var content: [[String: Any]] = [["type": "text", "text": question]]
+        var content: [[String: Any]] = []
+        if !currentContext.isEmpty {
+            content.append(["type": "text", "text": currentContext])
+        }
+        content.append(["type": "text", "text": question])
         if let screenshotPNG {
             content.append([
                 "type": "image_url",
@@ -40,6 +60,10 @@ public enum OpenAIChatCompletion {
 
         var body: [String: Any] = ["model": model, "messages": messages]
         if usesReasoning {
+            // Do not pay to cache one-off images and changing decision state.
+            // The provider still enforces its minimum cacheable prefix length.
+            body["prompt_cache_options"] = ["mode": "explicit", "ttl": "30m"]
+            body["prompt_cache_key"] = "the-vault-coach-v2"
             body["reasoning_effort"] = "medium"
             // This budget includes both reasoning and visible answer tokens.
             body["max_completion_tokens"] = 8192

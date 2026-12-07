@@ -117,10 +117,28 @@ public struct CoachGameCatalog {
         return Array(matches.prefix(14))
     }
 
+    /// Owned card and relic definitions are stable across battle turns. Keep
+    /// changing potions and visible or named options in the decision context.
+    public func referenceBlocks(
+        deck: [String], relics: [String], potions: [String], character: String?,
+        mode: String?, ascension: Int?, question: String, visibleTitles: [String]
+    ) -> (stable: String, decision: String) {
+        let stable = promptBlock(
+            deck: deck.sorted(), relics: relics.sorted(), potions: [], enchantments: [],
+            character: character, mode: mode, ascension: ascension, question: "", visibleTitles: []
+        )
+        let decision = promptBlock(
+            deck: [], relics: [], potions: potions, enchantments: [],
+            character: character, mode: nil, ascension: nil, question: question,
+            visibleTitles: visibleTitles, includeCharacterDefinition: false
+        )
+        return (stable, decision)
+    }
+
     public func promptBlock(
         deck: [String], relics: [String], potions: [String], enchantments: [String],
         character: String?, mode: String?, ascension: Int?,
-        question: String, visibleTitles: [String]
+        question: String, visibleTitles: [String], includeCharacterDefinition: Bool = true
     ) -> String {
         var lines: [String] = []
         let screenMatches = visibleReferences(titles: visibleTitles, question: question, character: character)
@@ -147,7 +165,7 @@ public struct CoachGameCatalog {
             lines.append("Owned definitions (card quantities are in the save snapshot):")
             lines += owned
         }
-        if let character, let entry = definition(kind: "character", id: character) {
+        if includeCharacterDefinition, let character, let entry = definition(kind: "character", id: character) {
             lines.append(render(entry, level: 0))
         }
         if let mode, let entry = definition(kind: "mode", id: mode) {
