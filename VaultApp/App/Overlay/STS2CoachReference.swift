@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import Vision
 import struct VaultCore.CoachGameCatalog
+import enum VaultCore.CoachCharacterGuidance
 import enum VaultCore.CoachTextRecognitionDeadline
 
 @MainActor
@@ -33,7 +34,11 @@ final class STS2CoachReference {
             ascension: active?.ascension, question: question, visibleTitles: visibleTitles
         )
         let provenance = " Definitions: Spire Codex archive \(catalog.sourceCommit.prefix(12))."
-        let stable = [build + provenance, facts.stable].filter { !$0.isEmpty }.joined(separator: "\n")
+        var stableParts = [build + provenance, facts.stable]
+        if let guidance = CoachCharacterGuidance.promptBlock(release: release, character: active?.character) {
+            stableParts.append("[character-strategy]\n" + guidance)
+        }
+        let stable = stableParts.filter { !$0.isEmpty }.joined(separator: "\n")
         return (stable, facts.decision)
     }
 

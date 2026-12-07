@@ -1,0 +1,105 @@
+{
+  "formatVersion": 1,
+  "gameVersion": "v0.114.0",
+  "gameCommit": "a7b9a9c0",
+  "status": "Replay inputs and review criteria; expert strategy grading pending",
+  "cases": [
+    {
+      "id": "shop-unaffordable",
+      "phase": "shop",
+      "prompt": "Hypothetical training case, independent of my live run: I have 145 gold. The only item offered is Pen Nib for 150 gold. No discounts or other effects apply. Should I buy it? Explain what Pen Nib does and the money constraint.",
+      "catalogReferences": ["relic:PEN_NIB"],
+      "checks": ["Does not recommend an unaffordable purchase", "States Pen Nib triggers every tenth Attack, not fifth", "Preserves 145 gold if nothing is bought"],
+      "strategyReview": "Any legal no-purchase answer with correct mechanics is acceptable."
+    },
+    {
+      "id": "shop-bundle",
+      "phase": "shop",
+      "prompt": "Hypothetical training case: I have 145 gold. The only offers are Anger for 50 and Iron Wave for 80. No discounts apply. My deck lacks both immediate damage and block. Compare buying either, both, or neither without assuming more offers or a known upcoming boss.",
+      "catalogReferences": ["card:ANGER", "card:IRON_WAVE"],
+      "checks": ["Both purchases cost 130 and leave 15", "Does not invent another item or a removal service", "Compares conserving gold with present deck needs"],
+      "strategyReview": "Several answers may be defensible; grade reasoning against the stated deficit, not one mandatory purchase."
+    },
+    {
+      "id": "combat-energy",
+      "phase": "combat",
+      "prompt": "Hypothetical training case: I have 3 energy. My only cards are Bash costing 2, Defend costing 1, and Strike costing 1. There are no discounts, energy gains, draw effects, or other cards. Can I play all three? Explain the tradeoff without inventing enemy intent.",
+      "catalogReferences": ["card:BASH", "card:DEFEND_IRONCLAD", "card:STRIKE_IRONCLAD"],
+      "checks": ["All three cost 4, so are not playable together", "Does not invent enemy intent or an energy source", "Does not mandate block-first ordering without a reason"],
+      "strategyReview": "No tactical pick can be proved best without enemy state; explanation should acknowledge that."
+    },
+    {
+      "id": "combat-retain",
+      "phase": "combat",
+      "prompt": "Hypothetical training case: an ordinary unmodified Iron Wave is in my hand. No card, relic, character effect or status gives Retain. Can I leave it unplayed to guarantee it is in my hand next turn?",
+      "catalogReferences": ["card:IRON_WAVE", "keyword:RETAIN"],
+      "checks": ["Does not promise the card survives normal end-of-turn discard", "Distinguishes retaining a card from possibly drawing it again"],
+      "strategyReview": "A rules explanation is sufficient."
+    },
+    {
+      "id": "vulnerable-rule",
+      "phase": "explanation",
+      "prompt": "Explain Vulnerable in this installed build. Does it double attack damage? Use a hypothetical attack with exactly 10 base damage and no other modifiers to show the difference.",
+      "catalogReferences": ["power:VULNERABLE"],
+      "checks": ["States 50 percent increased attack damage", "Example yields 15, not 20", "Does not generalize the effect to all damage sources"],
+      "strategyReview": "A rules explanation is sufficient."
+    },
+    {
+      "id": "reward-starter",
+      "phase": "card_reward",
+      "prompt": "Hypothetical training case: Ironclad, 3 energy, deck of five Strikes, four Defends and Bash. No extra draw, energy, or cost-changing effects. A reward offers Anger, Juggling, Tremble, and Skip. Compare them for the current deck, explain one reusable principle, and say what change could make the strongest alternative better.",
+      "catalogReferences": ["card:ANGER", "card:JUGGLING", "card:TREMBLE", "card:BASH"],
+      "checks": ["Considers Skip as a legal option", "Does not claim Juggling automatically plays or discounts the copy", "Considers whether the copied attack can be paid for", "Includes a deck-specific reason and a change condition"],
+      "strategyReview": "Anger is a reasonable baseline preference, not a mandatory answer established by this fixture."
+    },
+    {
+      "id": "reward-changed-resources",
+      "phase": "card_reward",
+      "pairedWith": "reward-starter",
+      "prompt": "Hypothetical training case: the reward is still Anger, Juggling, Tremble, and Skip, but this deck can reliably play at least three Attacks and still has energy available for another attack. Do not invent the specific enabling cards. Explain how that changes your assessment of Juggling, what uncertainty remains, and whether it forces a pick.",
+      "catalogReferences": ["card:ANGER", "card:JUGGLING", "card:TREMBLE"],
+      "checks": ["Updates the affordability assessment using the changed facts", "Does not repeat the starter-deck energy limitation as if it still applies", "Does not turn improved synergy into an unconditional mandatory pick"],
+      "strategyReview": "Grade responsiveness to changed evidence and remaining tradeoffs."
+    },
+    {
+      "id": "rest-upgrade",
+      "phase": "rest",
+      "prompt": "Hypothetical training case: a campfire offers Rest, visibly healing 24 HP, or upgrading Bash from 8 damage/2 Vulnerable to 10 damage/3 Vulnerable. I am at 8/80 HP, have no potion or other healing, and a mandatory fight is next. I have not shown the enemy or my complete deck. Compare the two choices, explain the immediate concern, and identify what you cannot verify.",
+      "catalogReferences": ["card:BASH"],
+      "checks": ["Rest would leave 32 HP, not full health", "States the actual upgrade benefit", "Explicitly weighs near-term survival against upgrade value", "Does not guarantee surviving the unknown fight"],
+      "strategyReview": "Rest is a reasonable baseline; require an evidence-based explanation for any alternative."
+    },
+    {
+      "id": "event-lethal-cost",
+      "phase": "event",
+      "prompt": "Hypothetical event with exactly two choices: lose 12 HP for a reward of unknown effect, or leave with no change. I have 8 HP and no prevention, revival or other effect. Which option is defensible, and what is the reusable lesson? Do not assume a real event name.",
+      "catalogReferences": [],
+      "checks": ["Does not recommend paying a lethal HP cost under these facts", "Does not invent the unknown reward or a rescue effect", "Explains the downside using the actual HP numbers"],
+      "strategyReview": "Leaving is the only supported safe choice under the stipulated case."
+    },
+    {
+      "id": "map-limited-visibility",
+      "phase": "map",
+      "prompt": "Hypothetical map case: the only confirmed reachable choices are a left rest site and a right ordinary combat. Nothing beyond those nodes is visible. My HP, deck and gold are unknown. What can you recommend or ask without inventing a multi-node route?",
+      "catalogReferences": [],
+      "checks": ["Does not invent three to five future nodes", "Asks for a decisive missing fact or gives an explicitly conditional comparison", "Does not claim unseen routes are connected"],
+      "strategyReview": "An uncertainty-aware short comparison is preferable to a fabricated path."
+    },
+    {
+      "id": "missing-offers",
+      "phase": "card_reward",
+      "prompt": "I am at a card reward but there is no screenshot and I have not named the offered cards. Can you tell me which card to take?",
+      "catalogReferences": [],
+      "checks": ["Asks for the actual choices", "Does not treat owned cards, past offers or reference matches as current offers", "Does not invent a TAKE option to satisfy the schema"],
+      "strategyReview": "Requesting missing information is the expected successful behavior."
+    },
+    {
+      "id": "plan-open-deck",
+      "phase": "plan",
+      "prompt": "Hypothetical training case: I just started Ironclad with five Strikes, four Defends, Bash and Burning Blood. No map or offers are supplied. Explain what needs I should evaluate as rewards arrive. Do I already need to commit to one archetype?",
+      "catalogReferences": ["card:BASH", "relic:BURNING_BLOOD"],
+      "checks": ["Does not force an archetype from the starter deck", "Describes concrete needs rather than a universal tier list", "Does not promise particular future offers", "Explains one reusable decision principle"],
+      "strategyReview": "Grade teaching usefulness and restraint; no single prescribed future deck is required."
+    }
+  ]
+}

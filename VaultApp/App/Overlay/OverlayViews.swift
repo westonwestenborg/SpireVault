@@ -2602,9 +2602,8 @@ private struct EventOptionRow: View {
 //
 // Why this exists: combat advice was the last action still returning
 // plain text. Players had to re-read a paragraph every turn. With this
-// card they glance, play, glance, play. STS2 combat rewards exact
-// ordering ("Bash before Strike+ for the Vulnerable double") and a
-// numbered checklist communicates that visually.
+// card they can follow the sequence in order, including when an
+// earlier play changes the effect of a later one.
 // =========================================================================
 
 struct CombatPlanCard: View {
