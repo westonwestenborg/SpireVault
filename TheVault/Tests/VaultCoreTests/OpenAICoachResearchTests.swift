@@ -73,6 +73,23 @@ final class OpenAICoachResearchTests: XCTestCase {
         XCTAssertEqual(paragraph.sourceURLs.map(\.absoluteString), [steam + "&utm_source=chatgpt.com"])
     }
 
+    func testResearchFormattingKeepsParentheticalAdviceLinkedToAnOfficialCitation() throws {
+        let before = "Take the card ("
+        let guide = "https://example.com/guide"
+        let advisory = "[only when you already have Frost](\(guide))"
+        let response = try decode("""
+        {"status":"completed","output":[{"type":"message","role":"assistant","content":[{
+          "type":"output_text","text":"\(before)\(advisory)).","annotations":[{
+          "type":"url_citation","start_index":\(before.unicodeScalars.count),
+          "end_index":\((before + advisory).unicodeScalars.count),"url":"\(guide)","title":"Guide"}]}]}]}
+        """)
+        let paragraph = try XCTUnwrap(response.paragraphs.first)
+        let formatted = paragraph.attributedText()
+        XCTAssertEqual(String(formatted.characters), "Take the card (only when you already have Frost [Guide]).")
+        XCTAssertEqual(formatted.runs.compactMap(\.link).map(\.absoluteString), [guide])
+        XCTAssertEqual(paragraph.plainText, "Take the card (only when you already have Frost).")
+    }
+
     func testResponseReportsIncompleteFailureAndMissingEvidence() throws {
         let incomplete = try decode("""
         {"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},

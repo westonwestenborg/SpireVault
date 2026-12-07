@@ -151,15 +151,19 @@ public enum OpenAICoachResearch {
                       let destination = Range(match.range(at: 2), in: text) else {
                     return Markup(range: range, replacement: "")
                 }
+                let linkText = String(text[label])
+                let trimmedLabel = linkText.trimmingCharacters(in: .whitespaces)
                 if text[..<range.lowerBound].last == "(", text[range.upperBound...].first == ")",
-                   let url = Self.withoutTracking(String(text[destination])), citedLinks.contains(url) {
+                   let url = Self.withoutTracking(String(text[destination])), citedLinks.contains(url),
+                   trimmedLabel.caseInsensitiveCompare(url.host ?? "") == .orderedSame ||
+                   Self.withoutTracking(trimmedLabel) == url {
                     let opening = text.index(before: range.lowerBound)
                     let start = text[..<opening].last == " " ? text.index(before: opening) : opening
                     let end = text.index(after: range.upperBound)
                     return Markup(range: start..<end, replacement: "")
                 }
                 // Keep descriptive link text. Only API citation annotations produce clickable URLs.
-                return Markup(range: range, replacement: String(text[label]))
+                return Markup(range: range, replacement: linkText)
             }
         }
 
